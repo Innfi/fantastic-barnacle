@@ -1,4 +1,8 @@
-export type ResourceType = 'vpc' | 'subnet' | 'internet_gateway' | 'ec2' | 'alb' | 'rds' | 'security_group'
+export type ResourceType =
+  | 'vpc' | 'subnet'
+  | 'internet_gateway' | 'nat_gateway' | 'network_acl' | 'route_table'
+  | 'security_group'
+  | 'ec2' | 'alb' | 'rds'
 
 export interface AwsResource {
   id: string

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useCallback, useLayoutEffect } from 'react'
 import { useAwsResources } from '@/hooks/useAwsResources'
 import ResourceCard from './ResourceCard'
 import ResourceDetail from './ResourceDetail'
@@ -89,6 +89,69 @@ function renderTree(
       {childMap.has(r.id) && renderTree(childMap.get(r.id)!, childMap, selected, onClick)}
     </ResourceCard>
   ))
+}
+
+// Ingress traffic path: Internet → IGW → Route Table → NACL → SG → EC2
+const INGRESS_FLOW = ['igw-001', 'rt-001', 'nacl-001', 'sg-001', 'ec2-001']
+
+interface FlowPt { x: number; y: number }
+
+function measureFlow(ids: string[]): (FlowPt | null)[] {
+  return ids.map(id => {
+    const el = document.querySelector(`[data-resource-id="${id}"]`)
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+  })
+}
+
+interface TrafficFlowOverlayProps {
+  panX: number; panY: number; zoom: number
+  rotateZ: number; isDragging: boolean; depth: number
+  resourceCount: number
+}
+
+function TrafficFlowOverlay({ panX, panY, zoom, rotateZ, isDragging, depth, resourceCount }: TrafficFlowOverlayProps) {
+  const [pts, setPts] = useState<(FlowPt | null)[]>([])
+
+  useLayoutEffect(() => {
+    const raf = requestAnimationFrame(() => setPts(measureFlow(INGRESS_FLOW)))
+    return () => cancelAnimationFrame(raf)
+  }, [panX, panY, zoom, rotateZ, isDragging, depth, resourceCount])
+
+  const segments: { x1: number; y1: number; x2: number; y2: number; i: number }[] = []
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1]
+    if (!a || !b) continue
+    const dx = b.x - a.x, dy = b.y - a.y
+    const len = Math.sqrt(dx * dx + dy * dy) || 1
+    const pad = Math.min(30, len * 0.18)
+    const ux = dx / len, uy = dy / len
+    segments.push({ x1: a.x + ux * pad, y1: a.y + uy * pad, x2: b.x - ux * pad, y2: b.y - uy * pad, i })
+  }
+
+  return (
+    <svg style={{ position: 'fixed', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 15 }}>
+      <defs>
+        <marker id="tf-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+          <path d="M0,0.5 L0,5.5 L6,3 z" fill="#22d3ee" fillOpacity="0.9" />
+        </marker>
+        <style>{`@keyframes tf-dash { to { stroke-dashoffset: -24; } }`}</style>
+      </defs>
+      {segments.map(s => (
+        <line
+          key={s.i}
+          x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2}
+          stroke="#22d3ee"
+          strokeWidth="1.5"
+          strokeOpacity="0.8"
+          strokeDasharray="8 4"
+          markerEnd="url(#tf-arrow)"
+          style={{ animation: `tf-dash ${0.7 + s.i * 0.08}s linear infinite` }}
+        />
+      ))}
+    </svg>
+  )
 }
 
 type DragMode = 'pan' | 'rotate'
@@ -287,7 +350,7 @@ export default function AwsViewer() {
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '48px',
-                width: '780px',
+                width: '960px',
               }}
             >
               <Platform label="Compute / Services" accent="rgba(249,115,22,0.65)" zOffset={150} active={depth === 1}>
@@ -309,6 +372,12 @@ export default function AwsViewer() {
       )}
 
       <ResourceDetail resource={selected} onClose={() => setSelected(null)} />
+
+      <TrafficFlowOverlay
+        panX={pan.x} panY={pan.y} zoom={zoom}
+        rotateZ={rotateZ} isDragging={isDragging} depth={depth}
+        resourceCount={allResources.length}
+      />
     </div>
   )
 }
