@@ -1,3 +1,25 @@
-.claude
-specs
-__pycache__
+# Go
+/backend/stockdash
+/backend/stockdash.exe
+/backend/server
+/backend/server.exe
+*.test
+*.out
+
+# Embedded frontend build output (keep the placeholder so go:embed compiles)
+/backend/web/dist/*
+!/backend/web/dist/.gitkeep
+
+# Node
+node_modules/
+/frontend/dist/
+
+# Env / secrets
+.env
+.env.*
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

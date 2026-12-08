@@ -1,0 +1,383 @@
+# Stock Dashboard — Plan
+
+Personal stock dashboard for **US** and **Korean (KOSPI/KOSDAQ)** equities.
+Not realtime; used ~3h/day max. Polling + caching is sufficient.
+
+## Decisions
+
+| Area | Choice | Why |
+|---|---|---|
+| Data source | Yahoo Finance (unofficial endpoints) | Free, **no API key**, covers US + KRX |
+| Backend | Go (stdlib `net/http`, Go 1.22+ routing) | Single binary, no framework needed |
+| Frontend | React + Vite + TypeScript + Tailwind | Reuse previous stack |
+| Charts | `lightweight-charts` (candlestick + volume) | Purpose-built for financial charts |
+| Transport | HTTP (JSON) + **SSE** for quote push | Runs locally; network cost ~1ms vs Yahoo ~100–500ms, so protocol isn't the bottleneck. SSE removes client polling with stdlib only |
+| Update model | Backend pushes quotes over SSE every 60s while a market is open; backend TTL cache | No realtime requirement |
+| Packaging | Frontend build embedded in Go binary (`embed.FS`) | One binary, one port, same origin → no CORS |
+
+## Data source: Yahoo endpoints
+
+All require a browser-like `User-Agent` header. Unofficial — may change or rate-limit; isolate behind a `Provider` interface.
+
+| Purpose | Endpoint |
+|---|---|
+| History (OHLCV) + current price | `GET https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1mo&interval=1d` |
+| Symbol search | `GET https://query1.finance.yahoo.com/v1/finance/search?q={query}` |
+
+Quotes are derived from the chart endpoint's `meta` (`regularMarketPrice`, `chartPreviousClose`, `currency`, `exchangeName`, etc.), avoiding the `v7/quote` endpoint which requires cookie/crumb handling.
+
+### Symbol format
+
+| Market | Suffix | Example |
+|---|---|---|
+| US (NYSE/NASDAQ) | none | `AAPL`, `MSFT` |
+| KOSPI | `.KS` | `005930.KS` (Samsung Electronics) |
+| KOSDAQ | `.KQ` | `<6-digit code>.KQ` |
+
+Bare 6-digit Korean codes (e.g. `005930`) are resolved by trying `.KS` first, then `.KQ`.
+
+### Known caveats
+
+- Korean quotes on Yahoo may be **delayed (~20 min)**. Acceptable for this use case.
+- Yahoo search works best with tickers or English names; Korean-name search may be unreliable — support code entry as the primary path for KR.
+- Intraday intervals have limited lookback (e.g. `1m` ≈ 7 days, `5m`/`15m` ≈ 60 days).
+
+## Backend (Go)
+
+```
+backend/
+  go.mod
+  cmd/server/main.go          # config, wiring, routes, listen
+  internal/provider/
+    provider.go               # Provider interface, domain types, sentinel errors
+    symbol.go                 # canonical symbol type + parsing
+    factory.go                # registry: name → constructor; New(cfg)
+    yahoo/
+      yahoo.go                # Yahoo HTTP client, JSON → domain types
+      symbols.go              # canonical ↔ Yahoo symbol mapping
+      yahoo_test.go           # parse tests against saved fixtures
+      testdata/               # recorded Yahoo responses
+    cached/
+      cached.go               # decorator: TTL cache + singleflight + stale-on-error
+    fallback/
+      fallback.go             # decorator: try providers in order (optional)
+    providertest/
+      contract.go             # shared contract tests every provider must pass
+  internal/cache/
+    ttl.go                    # generic map + RWMutex + expiry
+  internal/api/
+    handlers.go               # HTTP handlers, validation, JSON responses
+    stream.go                 # SSE handler: /api/stream
+  internal/market/
+    hours.go                  # US / KRX open-closed by time + holiday list
+    hours_test.go
+  web/
+    embed.go                  # //go:embed all:dist + SPA fallback handler
+    dist/                     # Vite build output (gitignored except .gitkeep)
+```
+
+### Provider interface
+
+```go
+type Provider interface {
+    Quotes(ctx context.Context, symbols []string) ([]Quote, error)
+    History(ctx context.Context, symbol, rng, interval string) ([]Candle, error)
+    Search(ctx context.Context, query string) ([]SearchResult, error)
+}
+
+type Quote struct {
+    Symbol        string  `json:"symbol"`
+    Name          string  `json:"name"`
+    Exchange      string  `json:"exchange"`
+    Currency      string  `json:"currency"` // USD | KRW
+    Price         float64 `json:"price"`
+    PrevClose     float64 `json:"prevClose"`
+    Change        float64 `json:"change"`
+    ChangePercent float64 `json:"changePercent"`
+    DayHigh       float64 `json:"dayHigh"`
+    DayLow        float64 `json:"dayLow"`
+    Volume        int64   `json:"volume"`
+    MarketTime    int64   `json:"marketTime"` // unix seconds
+}
+
+type Candle struct {
+    Time   int64   `json:"time"` // unix seconds
+    Open   float64 `json:"open"`
+    High   float64 `json:"high"`
+    Low    float64 `json:"low"`
+    Close  float64 `json:"close"`
+    Volume int64   `json:"volume"`
+}
+```
+
+### Data source layer (factory)
+
+Goal: swapping Yahoo for another source (Finnhub, Twelve Data, KIS Open API, a mock) touches **one new package + one config value**. Handlers, cache and frontend stay unchanged.
+
+```
+handlers ──► Provider (interface)
+                 ▲
+          cached.Provider        TTL cache + singleflight + stale-on-error
+                 ▲
+          fallback.Provider      optional: [primary, secondary, ...]
+                 ▲
+     yahoo │ finnhub │ mock      concrete sources, built by factory
+```
+
+**Rules**
+
+1. **Handlers depend only on `provider.Provider`.** No source-specific types, URLs or JSON outside the source's own package.
+2. **Canonical symbols.** The app uses one format everywhere: `AAPL`, `005930.KS`, `<code>.KQ`. Each source maps canonical ↔ its own format internally (e.g. Yahoo: identity; Finnhub: `AAPL` only, no KRX; KIS: `005930` + market code).
+   ```go
+   type Market string // "US" | "KS" | "KQ"
+   type Symbol struct { Code string; Market Market }
+   func ParseSymbol(s string) (Symbol, error)
+   func (s Symbol) String() string // canonical form
+   ```
+3. **Normalized errors.** Sources translate their failures into sentinels so handlers map them to HTTP status uniformly:
+   ```go
+   var (
+       ErrNotFound    = errors.New("symbol not found")      // → 404
+       ErrUnsupported = errors.New("not supported by source") // → 501 / try fallback
+       ErrRateLimited = errors.New("rate limited")          // → 503 / try fallback
+       ErrUpstream    = errors.New("upstream failure")      // → 502 / try fallback
+   )
+   ```
+4. **Capabilities.** Each source declares what it can do; fallback routing and validation use it.
+   ```go
+   type Capabilities struct {
+       Markets   []Market   // e.g. Yahoo: US, KS, KQ; Finnhub free: US
+       Intervals []string   // supported candle intervals
+       Search    bool
+   }
+   // added to the Provider interface:
+   Name() string
+   Capabilities() Capabilities
+   ```
+5. **Cross-cutting concerns live in decorators, not sources.** Caching, singleflight, stale-on-error and fallback wrap *any* `Provider`, so a new source gets them for free.
+
+**Factory / registry**
+
+```go
+type Config struct {
+    Name    string            // "yahoo", "finnhub", "mock"
+    Timeout time.Duration
+    APIKey  string            // empty for yahoo
+    Extra   map[string]string // source-specific options
+}
+
+type Factory func(cfg Config, hc *http.Client) (Provider, error)
+
+var registry = map[string]Factory{
+    "yahoo": yahoo.New,
+    "mock":  mock.New,
+    // "finnhub": finnhub.New,  // added when needed
+}
+
+func New(cfg Config, hc *http.Client) (Provider, error) // unknown name → error at startup
+```
+
+Explicit map (not `init()` self-registration) so available sources are visible in one place.
+
+**Wiring in `main.go`**
+
+```go
+primary  := must(provider.New(provider.Config{Name: env("PROVIDER", "yahoo"), ...}, hc))
+p := primary
+if name := env("FALLBACK_PROVIDER", ""); name != "" {
+    p = fallback.New(primary, must(provider.New(provider.Config{Name: name, ...}, hc)))
+}
+p = cached.New(p, ttls) // outermost: cache wraps everything
+api.NewHandlers(p)
+```
+
+**Fallback behaviour** (`fallback.Provider`)
+
+- Per symbol: route to the first provider whose `Capabilities().Markets` covers the symbol's market.
+- On `ErrUpstream` / `ErrRateLimited` / `ErrUnsupported`: try the next eligible provider.
+- On `ErrNotFound`: return immediately (don't mask bad symbols).
+- Response includes `source` field per quote so the UI can show where data came from.
+
+**Testing**
+
+- `providertest.Run(t, p)` — shared contract suite (symbol round-trip, error sentinels, candle ordering ascending by time, no zero-price quotes). Every source runs it against fixtures.
+- `mock` provider: deterministic fake data, used for frontend dev offline and handler tests.
+
+**Adding a new source — checklist**
+
+1. Create `internal/provider/<name>/` implementing `Provider`.
+2. Map canonical ↔ source symbols; translate errors to sentinels.
+3. Declare `Capabilities`.
+4. Record fixtures; pass `providertest` contract suite.
+5. Add one line to `registry`.
+6. Set `PROVIDER=<name>` (and API key env var if needed).
+
+### API
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/stream?symbols=AAPL,005930.KS` | **SSE**. Main quote channel; see below |
+| GET | `/api/quotes?symbols=AAPL,005930.KS` | One-shot snapshot (debugging, curl, fallback). Max ~25 symbols; fetched concurrently (`errgroup`, limit 5) |
+| GET | `/api/history/{symbol}?range=1mo&interval=1d` | Whitelist `range`/`interval` values |
+| GET | `/api/search?q=samsung` | Filter to US + KRX equities/ETFs |
+| GET | `/healthz` | Liveness |
+| GET | `/*` | Embedded frontend (SPA fallback to `index.html`) |
+
+Errors: JSON `{"error": "..."}` with proper status (400 bad input, 404 unknown symbol, 502 upstream failure).
+
+### SSE stream (`/api/stream`)
+
+One connection per open tab. Single user, so a per-connection loop is enough (no pub/sub hub); the `cached` provider + singleflight dedupes upstream calls across connections.
+
+**Lifecycle**
+
+1. Validate `symbols` (same rules as `/api/quotes`). Bad input → normal 400 JSON, no stream.
+2. Set headers: `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `Connection: keep-alive`. Clear the write deadline for this response (`http.NewResponseController(w).SetWriteDeadline(time.Time{})`) so the server's global `WriteTimeout` doesn't kill the stream.
+3. Send `retry: 5000` (browser reconnect delay).
+4. Send `market` + `quotes` snapshot **immediately**.
+5. Loop on `select`:
+   - `ctx.Done()` (client disconnected) → return.
+   - quote ticker (`STREAM_INTERVAL`, 60s): if **any** requested symbol's market is open → fetch via provider, send `quotes`. Otherwise skip.
+   - market ticker (1 min): recompute open/closed; on change send `market` (+ one final `quotes` on close so last price is accurate).
+   - heartbeat ticker (30s): send `: ping` comment to detect dead connections.
+6. `Flush()` after every event.
+
+**Events**
+
+```
+event: quotes
+data: {"asOf":1765200000,"quotes":[{...Quote, "source":"yahoo","stale":false}],"errors":{"BAD.KS":"not found"}}
+
+event: market
+data: {"US":{"open":false,"nextOpen":1765204200},"KR":{"open":true,"nextClose":1765171800}}
+
+: ping
+```
+
+- Per-symbol errors go in `errors`, never close the stream.
+- Upstream failure for the whole batch → stale cache via `cached` decorator; if no cache, send `event: error` with message and keep the stream open.
+
+**Market hours (`internal/market`)**
+
+- US: 09:30–16:00 `America/New_York`; KRX: 09:00–15:30 `Asia/Seoul`; weekdays only.
+- Holiday list: static per-year table (US NYSE + KRX), easy to update; missing year → treat holidays as unknown (assume open on weekdays).
+- Import `time/tzdata` so timezone lookup works on Windows without a system tz database.
+- Symbol → market: `Market` from canonical `Symbol` (`US` → US hours, `KS`/`KQ` → KRX hours).
+
+### Caching
+
+| Data | TTL |
+|---|---|
+| Quotes | 60s |
+| History (intraday) | 2m |
+| History (daily+) | 30m |
+| Search | 1h |
+
+Implemented in the `cached` decorator, so it applies to any source:
+
+- **singleflight** (`golang.org/x/sync/singleflight`): concurrent misses for the same key share one upstream call.
+- **stale-on-error**: if upstream fails and an expired entry exists, serve it with `stale: true`.
+- Cache keys are canonical symbols, so switching sources doesn't need a different key format.
+
+### Config (env vars)
+
+| Var | Default |
+|---|---|
+| `PORT` | `8080` |
+| `ADDR` | `127.0.0.1` (local only; don't expose on LAN by default) |
+| `HTTP_TIMEOUT` | `10s` (upstream calls) |
+| `STREAM_INTERVAL` | `60s` |
+| `PROVIDER` | `yahoo` (`yahoo` \| `mock`) |
+| `FALLBACK_PROVIDER` | empty (disabled) |
+| `<SOURCE>_API_KEY` | only for sources that need one (e.g. `FINNHUB_API_KEY`) |
+
+No secrets required with the default (`yahoo`). Any future keys go in `backend/.env` (gitignored), never in the frontend.
+
+## Frontend
+
+```
+frontend/src/
+  api/client.ts               # fetch wrappers for /api/*
+  types/stock.ts              # Quote, Candle, SearchResult
+  hooks/useQuoteStream.ts     # EventSource on /api/stream; quotes + market state
+  hooks/useHistory.ts
+  components/
+    Watchlist.tsx             # rows: symbol, name, price, change, % change
+    TickerSearch.tsx          # search + add; accepts bare KR codes
+    PriceChart.tsx            # lightweight-charts candlestick + volume histogram
+    RangeToggle.tsx           # 1D | 5D | 1M | 6M | 1Y | 5Y
+    StatTiles.tsx             # open, high, low, prev close, volume, 52w range
+    MarketStatus.tsx          # US / KRX open-closed badges
+```
+
+### Range → Yahoo params
+
+| UI | `range` | `interval` |
+|---|---|---|
+| 1D | `1d` | `5m` |
+| 5D | `5d` | `15m` |
+| 1M | `1mo` | `1d` |
+| 6M | `6mo` | `1d` |
+| 1Y | `1y` | `1d` |
+| 5Y | `5y` | `1wk` |
+
+### Quote stream (`useQuoteStream`)
+
+- Opens `new EventSource('/api/stream?symbols=...')`; listens for `quotes`, `market`, `error`.
+- Watchlist change → close and reopen with the new symbol list (debounced ~300ms). Simple; no subscribe/unsubscribe protocol.
+- Tab hidden (`visibilitychange`) → close; visible again → reopen (server sends a snapshot immediately).
+- Browser auto-reconnects on drop (`retry: 5000`); show a "reconnecting" indicator while `readyState === CONNECTING`.
+- History (`useHistory`) stays plain `fetch` on `/api/history` — on-demand, cached server-side.
+
+### UX details
+
+- **Layout**: watchlist (left) · chart + stat tiles (right); stacks on mobile.
+- **Watchlist persistence**: `localStorage`; seed with e.g. `AAPL`, `MSFT`, `005930.KS`, `000660.KS`.
+- **Currency formatting**: `Intl.NumberFormat` — USD with 2 decimals, KRW with 0 decimals.
+- **Up/down colors**: setting toggle — US convention (green up / red down) vs Korean convention (red up / blue down). Default per market or global preference.
+- **Timezones**: show market-local time (US: `America/New_York`, KR: `Asia/Seoul`); chart x-axis in market-local time.
+- **Market status**: badges driven by the stream's `market` event (backend owns market-hours logic; frontend doesn't duplicate it).
+- **States**: loading skeletons, per-row error, "data delayed" note for KR symbols, "stale" marker, "reconnecting" indicator, last-updated timestamp (`asOf`).
+
+## Build & run
+
+| Mode | How | Notes |
+|---|---|---|
+| Dev | `go run ./cmd/server` + `npm run dev` | Vite on :5173 proxies `/api` → :8080 (SSE works through the proxy). Same-origin from browser's view → no CORS |
+| Prod / daily use | `npm run build` (outputs to `backend/web/dist`) → `go build -o stockdash ./cmd/server` | Single binary; open `http://127.0.0.1:8080` |
+
+- Vite `build.outDir: '../backend/web/dist'`, `emptyOutDir: true`.
+- `backend/web/dist/.gitkeep` committed; `//go:embed all:dist` so the build compiles before the first frontend build.
+- Root script (`build.ps1` / npm script) runs both steps.
+
+## Milestones
+
+1. **Backend skeleton** — `go mod init`, server bound to `127.0.0.1`, `/healthz`, config, embed placeholder.
+2. **Provider layer** — interface, canonical `Symbol`, sentinel errors, `Capabilities`, factory registry, `mock` source, `providertest` contract suite.
+3. **Yahoo source** — chart + search parsing, symbol mapping, KR code resolution, fixtures, passes contract suite.
+4. **Decorators + REST handlers** — `cached` (TTL + singleflight + stale-on-error), `/api/quotes`, `/api/history`, `/api/search`. (`fallback` deferred until a second real source exists.)
+5. **Market hours + SSE** — `internal/market` with tests, `/api/stream` (snapshot, ticker, market events, heartbeat, disconnect handling).
+6. **Frontend scaffold** — Vite + React + TS + Tailwind, API client, types, Vite proxy, build to `backend/web/dist`.
+7. **Watchlist + search** — `useQuoteStream`, localStorage, add/remove.
+8. **Candlestick chart** — `lightweight-charts`, volume pane, range toggle.
+9. **Polish** — stat tiles, market status, currency/color/timezone handling, stale/reconnecting/error states.
+10. **Packaging** — embed + SPA fallback, build script, root README, `.gitignore` (`node_modules`, `web/dist/*` except `.gitkeep`, binaries, `.env`).
+
+## Out of scope (for now)
+
+- Tick-level realtime data / WebSocket (SSE at 60s is enough)
+- Desktop packaging (Wails) — possible later; provider/cache layers are unaffected
+- Portfolio & P&L tracking
+- News feeds
+- Auth / multi-user
+- Deployment
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| Yahoo changes/blocks unofficial endpoints | Factory layer: add new source package + flip `PROVIDER`; fixture tests catch format changes; `fallback` decorator for partial coverage (e.g. Finnhub for US, KIS for KR) |
+| Rate limiting | TTL cache, singleflight, concurrency limit; stream skips fetches when markets closed; frontend closes stream when tab hidden |
+| Long-lived SSE killed by server timeouts | Per-response write-deadline reset; heartbeat every 30s |
+| Holiday table goes stale | Unknown year → assume open on weekdays (extra fetches, not missing data); yearly update |
+| KR data delay | Display "delayed" indicator |
