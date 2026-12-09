@@ -34,7 +34,7 @@ Quotes are derived from the chart endpoint's `meta` (`regularMarketPrice`, `char
 | KOSPI | `.KS` | `005930.KS` (Samsung Electronics) |
 | KOSDAQ | `.KQ` | `<6-digit code>.KQ` |
 
-Bare 6-digit Korean codes (e.g. `005930`) are resolved by trying `.KS` first, then `.KQ`.
+Bare 6-digit Korean codes (e.g. `005930`) are resolved by trying `.KS` first, then `.KQ`. Resolution happens only in `Provider.Search`; every other call takes strict canonical symbols (`ParseSymbol` rejects bare codes).
 
 ### Known caveats
 
@@ -48,10 +48,17 @@ Bare 6-digit Korean codes (e.g. `005930`) are resolved by trying `.KS` first, th
 backend/
   go.mod
   cmd/server/main.go          # config, wiring, routes, listen
+  internal/config/            # env → Config, validated
   internal/provider/
     provider.go               # Provider interface, domain types, sentinel errors
     symbol.go                 # canonical symbol type + parsing
-    factory.go                # registry: name → constructor; New(cfg)
+    timeframe.go              # Range / Interval whitelist + defaults
+    batch.go                  # FetchQuotes: bounded-concurrency batch over Quote
+    factory.go                # Config + Factory types
+    registry/
+      registry.go             # name → Factory map; New(cfg). Separate pkg: avoids import cycle
+    mock/
+      mock.go                 # deterministic fake source (offline dev, tests)
     yahoo/
       yahoo.go                # Yahoo HTTP client, JSON → domain types
       symbols.go              # canonical ↔ Yahoo symbol mapping
@@ -80,9 +87,11 @@ backend/
 
 ```go
 type Provider interface {
-    Quotes(ctx context.Context, symbols []string) ([]Quote, error)
-    History(ctx context.Context, symbol, rng, interval string) ([]Candle, error)
-    Search(ctx context.Context, query string) ([]SearchResult, error)
+    Name() string
+    Capabilities() Capabilities
+    Quote(ctx context.Context, sym Symbol) (Quote, error)                         // one symbol; batch via FetchQuotes
+    History(ctx context.Context, sym Symbol, rng Range, iv Interval) (Series, error) // Series = header + []Candle, ascending
+    Search(ctx context.Context, query string) ([]SearchResult, error)             // also resolves bare KR codes
 }
 
 type Quote struct {
@@ -137,6 +146,8 @@ handlers ──► Provider (interface)
 3. **Normalized errors.** Sources translate their failures into sentinels so handlers map them to HTTP status uniformly:
    ```go
    var (
+       ErrInvalidSymbol   = errors.New("invalid symbol")     // → 400
+       ErrInvalidArgument = errors.New("invalid argument")   // → 400 (bad range/interval, empty query)
        ErrNotFound    = errors.New("symbol not found")      // → 404
        ErrUnsupported = errors.New("not supported by source") // → 501 / try fallback
        ErrRateLimited = errors.New("rate limited")          // → 503 / try fallback
@@ -168,13 +179,14 @@ type Config struct {
 
 type Factory func(cfg Config, hc *http.Client) (Provider, error)
 
-var registry = map[string]Factory{
+// package registry (separate: sources import provider, so provider can't import them)
+var sources = map[string]provider.Factory{
     "yahoo": yahoo.New,
     "mock":  mock.New,
     // "finnhub": finnhub.New,  // added when needed
 }
 
-func New(cfg Config, hc *http.Client) (Provider, error) // unknown name → error at startup
+func New(cfg provider.Config, hc *http.Client) (provider.Provider, error) // unknown name → error at startup
 ```
 
 Explicit map (not `init()` self-registration) so available sources are visible in one place.
