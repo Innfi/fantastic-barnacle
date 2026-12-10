@@ -10,12 +10,13 @@ import (
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/mock"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/yahoo"
 )
 
 // sources lists every available data source. Adding one = one line here.
 var sources = map[string]provider.Factory{
-	"mock": mock.New,
-	// "yahoo": yahoo.New, // milestone 3
+	"mock":  mock.New,
+	"yahoo": yahoo.New,
 }
 
 // Names returns the registered source names, sorted.

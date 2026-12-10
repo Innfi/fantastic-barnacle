@@ -24,7 +24,7 @@ All require a browser-like `User-Agent` header. Unofficial — may change or rat
 | History (OHLCV) + current price | `GET https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1mo&interval=1d` |
 | Symbol search | `GET https://query1.finance.yahoo.com/v1/finance/search?q={query}` |
 
-Quotes are derived from the chart endpoint's `meta` (`regularMarketPrice`, `chartPreviousClose`, `currency`, `exchangeName`, etc.), avoiding the `v7/quote` endpoint which requires cookie/crumb handling.
+Quotes are derived from the chart endpoint's `meta` (`regularMarketPrice`, `previousClose`, `currency`, `exchangeName`, etc.), avoiding the `v7/quote` endpoint which requires cookie/crumb handling.
 
 ### Symbol format
 
@@ -34,13 +34,22 @@ Quotes are derived from the chart endpoint's `meta` (`regularMarketPrice`, `char
 | KOSPI | `.KS` | `005930.KS` (Samsung Electronics) |
 | KOSDAQ | `.KQ` | `<6-digit code>.KQ` |
 
-Bare 6-digit Korean codes (e.g. `005930`) are resolved by trying `.KS` first, then `.KQ`. Resolution happens only in `Provider.Search`; every other call takes strict canonical symbols (`ParseSymbol` rejects bare codes).
+Bare 6-digit Korean codes (e.g. `005930`) are resolved via Yahoo search (returns the correct `.KS`/`.KQ` listing); only if search has no match does the source probe the chart endpoint `.KS` then `.KQ`. Resolution happens only in `Provider.Search`; every other call takes strict canonical symbols (`ParseSymbol` rejects bare codes).
 
 ### Known caveats
 
 - Korean quotes on Yahoo may be **delayed (~20 min)**. Acceptable for this use case.
 - Yahoo search works best with tickers or English names; Korean-name search may be unreliable — support code entry as the primary path for KR.
 - Intraday intervals have limited lookback (e.g. `1m` ≈ 7 days, `5m`/`15m` ≈ 60 days).
+
+### Response quirks (verified live, 2026-12-10; recorded in `yahoo/testdata/`)
+
+- **Wrong market suffix doesn't 404.** `005930.KQ` (a KOSPI stock) returns 200 with a junk `instrumentType: MUTUALFUND` record and no candles. The source treats anything not `EQUITY`/`ETF`, or whose `meta.symbol` differs, as not found. Status-code probing alone would be wrong.
+- **`chartPreviousClose` is the close before the requested range**, not yesterday's close. Use `meta.previousClose` (present for `range=1d`), else derive from `regularMarketChangePercent`.
+- **`fulldayChange` includes extended hours** (AAPL: −2.69 vs regular −1.78). Not used.
+- **Non-Latin search queries return 400** (`Invalid Search Query`). Mapped to empty results so the UI shows its "use the 6-digit code" hint.
+- Search mixes in crypto (`005930-USD`) and foreign listings (`AAPL.TO`, `SMSN.IL`); filtered by `quoteType` and `ParseSymbol`.
+- Bars can be null or have high/low not covering open/close; nulls skipped, high/low widened.
 
 ## Backend (Go)
 
@@ -366,7 +375,7 @@ frontend/src/
 
 1. **Backend skeleton** — `go mod init`, server bound to `127.0.0.1`, `/healthz`, config, embed placeholder.
 2. **Provider layer** — interface, canonical `Symbol`, sentinel errors, `Capabilities`, factory registry, `mock` source, `providertest` contract suite.
-3. **Yahoo source** — chart + search parsing, symbol mapping, KR code resolution, fixtures, passes contract suite.
+3. **Yahoo source** — chart + search parsing, symbol mapping, KR code resolution, fixtures, passes contract suite (offline fixtures + opt-in live run: `YAHOO_LIVE=1 go test -run Live ./internal/provider/yahoo`).
 4. **Decorators + REST handlers** — `cached` (TTL + singleflight + stale-on-error), `/api/quotes`, `/api/history`, `/api/search`. (`fallback` deferred until a second real source exists.)
 5. **Market hours + SSE** — `internal/market` with tests, `/api/stream` (snapshot, ticker, market events, heartbeat, disconnect handling).
 6. **Frontend scaffold** — Vite + React + TS + Tailwind, API client, types, Vite proxy, build to `backend/web/dist`.
