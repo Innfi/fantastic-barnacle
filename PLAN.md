@@ -289,10 +289,15 @@ data: {"US":{"open":false,"nextOpen":1765204200},"KR":{"open":true,"nextClose":1
 
 | Data | TTL |
 |---|---|
-| Quotes | 60s |
+| Quotes | 55s (just under the 60s stream tick, so each tick gets fresh data) |
+| Not-found symbols (negative cache) | 10m |
 | History (intraday) | 2m |
 | History (daily+) | 30m |
 | Search | 1h |
+| Expired entries kept for stale fallback | 24h |
+
+- **Quote doubles as 1D chart**: sources implementing the optional `provider.QuoteWithSeries` (Yahoo) return the quote and the 1D/5m series from one call; the cache stores both.
+- Upstream calls are detached from the requesting client's cancellation, so one client disconnecting mid-flight doesn't fail others sharing the same singleflight call.
 
 Implemented in the `cached` decorator, so it applies to any source:
 
@@ -376,7 +381,7 @@ frontend/src/
 1. **Backend skeleton** — `go mod init`, server bound to `127.0.0.1`, `/healthz`, config, embed placeholder.
 2. **Provider layer** — interface, canonical `Symbol`, sentinel errors, `Capabilities`, factory registry, `mock` source, `providertest` contract suite.
 3. **Yahoo source** — chart + search parsing, symbol mapping, KR code resolution, fixtures, passes contract suite (offline fixtures + opt-in live run: `YAHOO_LIVE=1 go test -run Live ./internal/provider/yahoo`).
-4. **Decorators + REST handlers** — `cached` (TTL + singleflight + stale-on-error), `/api/quotes`, `/api/history`, `/api/search`. (`fallback` deferred until a second real source exists.)
+4. **Decorators + REST handlers** — `cached` (TTL + singleflight + stale-on-error + negative cache), `/api/quotes`, `/api/history`, `/api/search`, wired in `main`. (`fallback` deferred until a second real source exists; setting `FALLBACK_PROVIDER` fails at startup until then.) `golang.org/x/sync` pinned to v0.18.0: later versions require Go 1.26.
 5. **Market hours + SSE** — `internal/market` with tests, `/api/stream` (snapshot, ticker, market events, heartbeat, disconnect handling).
 6. **Frontend scaffold** — Vite + React + TS + Tailwind, API client, types, Vite proxy, build to `backend/web/dist`.
 7. **Watchlist + search** — `useQuoteStream`, localStorage, add/remove.

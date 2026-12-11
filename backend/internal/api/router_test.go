@@ -17,7 +17,7 @@ func TestRouter(t *testing.T) {
 	static := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("static"))
 	})
-	h := LogRequests(NewRouter(static))
+	h := LogRequests(NewRouter(NewHandlers(nil, nil), static))
 
 	t.Run("healthz", func(t *testing.T) {
 		rec := serve(h, http.MethodGet, "/healthz")

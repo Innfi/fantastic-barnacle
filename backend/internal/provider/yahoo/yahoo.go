@@ -77,12 +77,32 @@ func (s *Source) Capabilities() provider.Capabilities {
 // Quote fetches range=1d&interval=5m: meta carries the live price and
 // previousClose, and the candles fill in day high/low if meta lacks them.
 func (s *Source) Quote(ctx context.Context, sym provider.Symbol) (provider.Quote, error) {
+	q, _, err := s.QuoteAndSeries(ctx, sym)
+	return q, err
+}
+
+// QuoteAndSeries implements provider.QuoteWithSeries: the quote's chart call
+// is exactly the 1D/5m history request.
+func (s *Source) QuoteAndSeries(ctx context.Context, sym provider.Symbol) (provider.Quote, provider.Series, error) {
 	r, err := s.chart(ctx, sym, provider.Range1D, provider.Interval5m)
 	if err != nil {
-		return provider.Quote{}, err
+		return provider.Quote{}, provider.Series{}, err
 	}
-	return buildQuote(sym, r)
+	q, err := buildQuote(sym, r)
+	if err != nil {
+		return provider.Quote{}, provider.Series{}, err
+	}
+	return q, provider.Series{
+		Symbol:   sym,
+		Currency: r.Meta.Currency,
+		Range:    provider.Range1D,
+		Interval: provider.Interval5m,
+		Candles:  candles(r),
+		Source:   name,
+	}, nil
 }
+
+var _ provider.QuoteWithSeries = (*Source)(nil)
 
 func (s *Source) History(ctx context.Context, sym provider.Symbol, rng provider.Range, iv provider.Interval) (provider.Series, error) {
 	iv, err := provider.ValidateRange(rng, iv)

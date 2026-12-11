@@ -10,9 +10,12 @@ import (
 
 // NewRouter builds the HTTP routes. static serves the embedded frontend for
 // every path not under /api/ or /healthz.
-func NewRouter(static http.Handler) *http.ServeMux {
+func NewRouter(h *Handlers, static http.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)
+	mux.HandleFunc("GET /api/quotes", h.quotes)
+	mux.HandleFunc("GET /api/history/{symbol}", h.history)
+	mux.HandleFunc("GET /api/search", h.search)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such endpoint")
 	})

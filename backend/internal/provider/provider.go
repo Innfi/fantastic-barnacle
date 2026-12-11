@@ -29,6 +29,14 @@ type Provider interface {
 	Search(ctx context.Context, query string) ([]SearchResult, error)
 }
 
+// QuoteWithSeries is optionally implemented by sources whose quote request
+// also yields the 1D series (Yahoo: one chart call with range=1d&interval=5m).
+// The cache decorator uses it to fill both entries from one upstream call.
+type QuoteWithSeries interface {
+	// QuoteAndSeries returns the quote and its Range1D/Interval5m series.
+	QuoteAndSeries(ctx context.Context, sym Symbol) (Quote, Series, error)
+}
+
 // Capabilities declares what a source can serve; fallback routing uses it.
 type Capabilities struct {
 	Markets   []Market

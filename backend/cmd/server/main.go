@@ -16,6 +16,9 @@ import (
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/api"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/config"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/cached"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/registry"
 	"github.com/Innfi/fantastic-barnacle/backend/web"
 )
 
@@ -32,9 +35,19 @@ func run() error {
 		return err
 	}
 
+	if cfg.FallbackProvider != "" {
+		return errors.New("FALLBACK_PROVIDER is not implemented yet; unset it")
+	}
+	hc := &http.Client{} // timeouts are applied per call by each source
+	source, err := registry.New(provider.Config{Name: cfg.Provider, Timeout: cfg.HTTPTimeout}, hc)
+	if err != nil {
+		return err
+	}
+	p := cached.New(source, cached.DefaultTTLs(), nil)
+
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr(),
-		Handler:           api.LogRequests(api.NewRouter(web.Handler())),
+		Handler:           api.LogRequests(api.NewRouter(api.NewHandlers(p, nil), web.Handler())),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second, // SSE handler clears this per response
