@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Innfi/fantastic-barnacle/backend/internal/market"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
 )
 
@@ -22,8 +23,12 @@ const (
 // Handlers serves the market data endpoints from a Provider (normally the
 // cached decorator wrapping the configured source).
 type Handlers struct {
-	p   provider.Provider
-	now func() time.Time
+	p        provider.Provider
+	now      func() time.Time
+	marketAt func(time.Time) map[provider.Region]market.Status
+
+	// Stream timing; defaults from DefaultStreamConfig. Set before serving.
+	Stream StreamConfig
 }
 
 // NewHandlers builds handlers. now may be nil (time.Now).
@@ -31,7 +36,7 @@ func NewHandlers(p provider.Provider, now func() time.Time) *Handlers {
 	if now == nil {
 		now = time.Now
 	}
-	return &Handlers{p: p, now: now}
+	return &Handlers{p: p, now: now, marketAt: market.Snapshot, Stream: DefaultStreamConfig()}
 }
 
 // QuotesResponse is the body of GET /api/quotes (and the SSE "quotes" event).

@@ -16,6 +16,7 @@ func NewRouter(h *Handlers, static http.Handler) *http.ServeMux {
 	mux.HandleFunc("GET /api/quotes", h.quotes)
 	mux.HandleFunc("GET /api/history/{symbol}", h.history)
 	mux.HandleFunc("GET /api/search", h.search)
+	mux.HandleFunc("GET /api/stream", h.stream)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such endpoint")
 	})

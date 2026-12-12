@@ -12,8 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	_ "time/tzdata" // market-hours timezones must resolve on Windows without a system tz database
-
 	"github.com/Innfi/fantastic-barnacle/backend/internal/api"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/config"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
@@ -44,10 +42,12 @@ func run() error {
 		return err
 	}
 	p := cached.New(source, cached.DefaultTTLs(), nil)
+	handlers := api.NewHandlers(p, nil)
+	handlers.Stream.QuoteInterval = cfg.StreamInterval
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr(),
-		Handler:           api.LogRequests(api.NewRouter(api.NewHandlers(p, nil), web.Handler())),
+		Handler:           api.LogRequests(api.NewRouter(handlers, web.Handler())),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second, // SSE handler clears this per response

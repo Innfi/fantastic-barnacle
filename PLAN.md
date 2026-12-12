@@ -281,7 +281,8 @@ data: {"US":{"open":false,"nextOpen":1765204200},"KR":{"open":true,"nextClose":1
 **Market hours (`internal/market`)**
 
 - US: 09:30–16:00 `America/New_York`; KRX: 09:00–15:30 `Asia/Seoul`; weekdays only.
-- Holiday list: static per-year table (US NYSE + KRX), easy to update; missing year → treat holidays as unknown (assume open on weekdays).
+- Holiday list: static per-year table (US NYSE + KRX) in `internal/market/holidays.go`, plus US early closes (13:00 ET). Missing year → assume open on weekdays.
+- **List only confirmed closures.** A missing holiday costs a few redundant fetches of an unchanged price; a wrongly listed one freezes prices on a real trading day. KRX 2027 lunar holidays (Seollal, Buddha's Birthday, Chuseok) are deliberately absent until KRX publishes its 2027 calendar.
 - Import `time/tzdata` so timezone lookup works on Windows without a system tz database.
 - Symbol → market: `Market` from canonical `Symbol` (`US` → US hours, `KS`/`KQ` → KRX hours).
 
@@ -382,7 +383,7 @@ frontend/src/
 2. **Provider layer** — interface, canonical `Symbol`, sentinel errors, `Capabilities`, factory registry, `mock` source, `providertest` contract suite.
 3. **Yahoo source** — chart + search parsing, symbol mapping, KR code resolution, fixtures, passes contract suite (offline fixtures + opt-in live run: `YAHOO_LIVE=1 go test -run Live ./internal/provider/yahoo`).
 4. **Decorators + REST handlers** — `cached` (TTL + singleflight + stale-on-error + negative cache), `/api/quotes`, `/api/history`, `/api/search`, wired in `main`. (`fallback` deferred until a second real source exists; setting `FALLBACK_PROVIDER` fails at startup until then.) `golang.org/x/sync` pinned to v0.18.0: later versions require Go 1.26.
-5. **Market hours + SSE** — `internal/market` with tests, `/api/stream` (snapshot, ticker, market events, heartbeat, disconnect handling).
+5. **Market hours + SSE** — `internal/market` with tests, `/api/stream` (snapshot, ticker, market events, heartbeat, disconnect handling). Stream tests run over real HTTP connections, including a regression test that fails if the per-response write-deadline reset is removed.
 6. **Frontend scaffold** — Vite + React + TS + Tailwind, API client, types, Vite proxy, build to `backend/web/dist`.
 7. **Watchlist + search** — `useQuoteStream`, localStorage, add/remove.
 8. **Candlestick chart** — `lightweight-charts`, volume pane, range toggle.
@@ -405,5 +406,5 @@ frontend/src/
 | Yahoo changes/blocks unofficial endpoints | Factory layer: add new source package + flip `PROVIDER`; fixture tests catch format changes; `fallback` decorator for partial coverage (e.g. Finnhub for US, KIS for KR) |
 | Rate limiting | TTL cache, singleflight, concurrency limit; stream skips fetches when markets closed; frontend closes stream when tab hidden |
 | Long-lived SSE killed by server timeouts | Per-response write-deadline reset; heartbeat every 30s |
-| Holiday table goes stale | Unknown year → assume open on weekdays (extra fetches, not missing data); yearly update |
+| Holiday table goes stale | Unknown year → assume open on weekdays (extra fetches, not missing data); yearly update. **TODO: add KRX 2027 lunar holidays** |
 | KR data delay | Display "delayed" indicator |
