@@ -384,7 +384,7 @@ frontend/src/
 3. **Yahoo source** — chart + search parsing, symbol mapping, KR code resolution, fixtures, passes contract suite (offline fixtures + opt-in live run: `YAHOO_LIVE=1 go test -run Live ./internal/provider/yahoo`).
 4. **Decorators + REST handlers** — `cached` (TTL + singleflight + stale-on-error + negative cache), `/api/quotes`, `/api/history`, `/api/search`, wired in `main`. (`fallback` deferred until a second real source exists; setting `FALLBACK_PROVIDER` fails at startup until then.) `golang.org/x/sync` pinned to v0.18.0: later versions require Go 1.26.
 5. **Market hours + SSE** — `internal/market` with tests, `/api/stream` (snapshot, ticker, market events, heartbeat, disconnect handling). Stream tests run over real HTTP connections, including a regression test that fails if the per-response write-deadline reset is removed.
-6. **Frontend scaffold** — Vite + React + TS + Tailwind, API client, types, Vite proxy, build to `backend/web/dist`.
+6. **Frontend scaffold** — Vite + React + TS + Tailwind, API client, types, Vite proxy, build to `backend/web/dist`. Vite 8 / React 19 / TS 7 / Tailwind 4 (`@tailwindcss/vite`), Vitest for client tests. `emptyOutDir` wipes `web/dist/.gitkeep`, so a small Vite plugin rewrites it after each build. Dev proxy target overridable with `BACKEND_URL`; Vite dev server listens on `localhost` (IPv6 `::1` on Windows), not `127.0.0.1`.
 7. **Watchlist + search** — `useQuoteStream`, localStorage, add/remove.
 8. **Candlestick chart** — `lightweight-charts`, volume pane, range toggle.
 9. **Polish** — stat tiles, market status, currency/color/timezone handling, stale/reconnecting/error states.
