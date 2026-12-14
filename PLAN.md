@@ -326,7 +326,13 @@ No secrets required with the default (`yahoo`). Any future keys go in `backend/.
 frontend/src/
   api/client.ts               # fetch wrappers for /api/*
   types/stock.ts              # Quote, Candle, SearchResult
-  hooks/useQuoteStream.ts     # EventSource on /api/stream; quotes + market state
+  lib/
+    quoteStream.ts            # stream reducer + EventSource wiring (React-free, tested with a fake EventSource)
+    watchlist.ts              # localStorage load/save, add/remove, sanitize
+    symbol.ts                 # client mirror of backend ParseSymbol
+    format.ts                 # price / change / percent / clock formatting
+  hooks/useQuoteStream.ts     # React wrapper: debounce, tab visibility
+  hooks/useWatchlist.ts       # persisted list, cross-tab sync
   hooks/useHistory.ts
   components/
     Watchlist.tsx             # rows: symbol, name, price, change, % change
@@ -335,6 +341,7 @@ frontend/src/
     RangeToggle.tsx           # 1D | 5D | 1M | 6M | 1Y | 5Y
     StatTiles.tsx             # open, high, low, prev close, volume, 52w range
     MarketStatus.tsx          # US / KRX open-closed badges
+    StreamStatus.tsx          # live / reconnecting / paused / disconnected + last update
 ```
 
 ### Range → Yahoo params
@@ -354,6 +361,8 @@ frontend/src/
 - Watchlist change → close and reopen with the new symbol list (debounced ~300ms). Simple; no subscribe/unsubscribe protocol.
 - Tab hidden (`visibilitychange`) → close; visible again → reopen (server sends a snapshot immediately).
 - Browser auto-reconnects on drop (`retry: 5000`); show a "reconnecting" indicator while `readyState === CONNECTING`.
+- A refused connection (non-200, e.g. backend down behind the Vite proxy) makes the browser give up (`CLOSED`): the client retries itself with backoff (5s → 60s) and meanwhile fetches `/api/quotes` once for data and an error reason.
+- The server's `event: error` and the connection's own `error` event share one listener; only the former carries `data`.
 - History (`useHistory`) stays plain `fetch` on `/api/history` — on-demand, cached server-side.
 
 ### UX details
@@ -385,7 +394,7 @@ frontend/src/
 4. **Decorators + REST handlers** — `cached` (TTL + singleflight + stale-on-error + negative cache), `/api/quotes`, `/api/history`, `/api/search`, wired in `main`. (`fallback` deferred until a second real source exists; setting `FALLBACK_PROVIDER` fails at startup until then.) `golang.org/x/sync` pinned to v0.18.0: later versions require Go 1.26.
 5. **Market hours + SSE** — `internal/market` with tests, `/api/stream` (snapshot, ticker, market events, heartbeat, disconnect handling). Stream tests run over real HTTP connections, including a regression test that fails if the per-response write-deadline reset is removed.
 6. **Frontend scaffold** — Vite + React + TS + Tailwind, API client, types, Vite proxy, build to `backend/web/dist`. Vite 8 / React 19 / TS 7 / Tailwind 4 (`@tailwindcss/vite`), Vitest for client tests. `emptyOutDir` wipes `web/dist/.gitkeep`, so a small Vite plugin rewrites it after each build. Dev proxy target overridable with `BACKEND_URL`; Vite dev server listens on `localhost` (IPv6 `::1` on Windows), not `127.0.0.1`.
-7. **Watchlist + search** — `useQuoteStream`, localStorage, add/remove.
+7. **Watchlist + search** — `useQuoteStream`, localStorage, add/remove. Symbols are validated client-side (mirror of `ParseSymbol`) because one bad symbol makes `/api/stream` reject the whole list; an unknown but well-formed ticker can still be added and shows a per-row "symbol not found". Search: Enter picks the highlighted result, or adds a typed canonical symbol without waiting; non-Latin queries show the "use the 6-digit code" hint. Verified in headless Chrome against the mock provider (add/remove, persistence across reload, backend restart recovery).
 8. **Candlestick chart** — `lightweight-charts`, volume pane, range toggle.
 9. **Polish** — stat tiles, market status, currency/color/timezone handling, stale/reconnecting/error states.
 10. **Packaging** — embed + SPA fallback, build script, root README, `.gitignore` (`node_modules`, `web/dist/*` except `.gitkeep`, binaries, `.env`).

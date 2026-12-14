@@ -1,76 +1,83 @@
-import { useEffect, useState } from 'react'
-import { getQuotes, healthz } from './api/client'
-import type { QuotesResponse } from './types/stock'
-
-// Milestone 6 placeholder: proves the dev proxy, API client and build wiring.
-// Replaced by the watchlist / chart layout in later milestones.
-const SEED = ['AAPL', 'MSFT', '005930.KS', '000660.KS']
-
-type Load<T> = { state: 'loading' } | { state: 'ok'; data: T } | { state: 'error'; message: string }
+import { useState } from 'react'
+import { StreamStatus } from './components/StreamStatus'
+import { TickerSearch } from './components/TickerSearch'
+import { Watchlist } from './components/Watchlist'
+import { useQuoteStream } from './hooks/useQuoteStream'
+import { useWatchlist } from './hooks/useWatchlist'
+import { formatChange, formatPercent, formatPrice } from './lib/format'
 
 export default function App() {
-  const [health, setHealth] = useState<Load<boolean>>({ state: 'loading' })
-  const [quotes, setQuotes] = useState<Load<QuotesResponse>>({ state: 'loading' })
-
-  useEffect(() => {
-    const ctl = new AbortController()
-    const fail = (set: (l: { state: 'error'; message: string }) => void) => (err: unknown) => {
-      if (!ctl.signal.aborted) set({ state: 'error', message: err instanceof Error ? err.message : String(err) })
-    }
-    healthz(ctl.signal).then((data) => setHealth({ state: 'ok', data }), fail(setHealth))
-    getQuotes(SEED, ctl.signal).then((data) => setQuotes({ state: 'ok', data }), fail(setQuotes))
-    return () => ctl.abort()
-  }, [])
+  const { symbols, add, remove, full } = useWatchlist()
+  const stream = useQuoteStream(symbols)
+  const [picked, setPicked] = useState<string | null>(null)
+  // Fall back to the first symbol when nothing is picked or it was removed.
+  const selected = picked && symbols.includes(picked) ? picked : (symbols[0] ?? null)
+  const quote = selected ? stream.quotes[selected] : undefined
+  const banner = stream.connError ?? stream.batchError
 
   return (
-    <main className="mx-auto max-w-3xl p-6">
-      <header className="mb-6 flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Stock Dashboard</h1>
-        <span className="text-sm text-slate-400">
-          backend:{' '}
-          {health.state === 'loading' ? '…' : health.state === 'ok' && health.data ? (
-            <span className="text-emerald-400">ok</span>
-          ) : (
-            <span className="text-rose-400">down</span>
-          )}
-        </span>
+    <div className="mx-auto flex min-h-screen max-w-6xl flex-col p-4">
+      <header className="mb-4 flex items-center justify-between">
+        <h1 className="text-lg font-semibold">Stock Dashboard</h1>
+        <StreamStatus state={stream} />
       </header>
 
-      {quotes.state === 'loading' && <p className="text-slate-400">Loading quotes…</p>}
-      {quotes.state === 'error' && <p className="text-rose-400">{quotes.message}</p>}
-      {quotes.state === 'ok' && (
-        <table className="w-full text-sm">
-          <thead className="text-left text-slate-400">
-            <tr>
-              <th className="py-1">Symbol</th>
-              <th>Name</th>
-              <th className="text-right">Price</th>
-              <th className="text-right">Change %</th>
-            </tr>
-          </thead>
-          <tbody>
-            {quotes.data.quotes.map((q) => (
-              <tr key={q.symbol} className="border-t border-slate-800">
-                <td className="py-1 font-mono">{q.symbol}</td>
-                <td className="truncate">{q.name}</td>
-                <td className="text-right tabular-nums">
-                  {q.price.toLocaleString(undefined, { maximumFractionDigits: q.currency === 'KRW' ? 0 : 2 })}{' '}
-                  {q.currency}
-                </td>
-                <td className={`text-right tabular-nums ${q.changePercent >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                  {q.changePercent.toFixed(2)}%
-                </td>
-              </tr>
-            ))}
-            {Object.entries(quotes.data.errors).map(([sym, msg]) => (
-              <tr key={sym} className="border-t border-slate-800 text-rose-400">
-                <td className="py-1 font-mono">{sym}</td>
-                <td colSpan={3}>{msg}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {banner && (
+        <p role="alert" className="mb-4 rounded-md border border-amber-900 bg-amber-950/50 px-3 py-2 text-sm text-amber-300">
+          {banner}
+        </p>
       )}
-    </main>
+
+      <div className="grid flex-1 gap-4 md:grid-cols-[22rem_1fr]">
+        <aside className="flex flex-col gap-2">
+          <TickerSearch
+            onAdd={(sym) => {
+              add(sym)
+              setPicked(sym)
+            }}
+            has={(sym) => symbols.includes(sym)}
+            full={full}
+          />
+          <div className="rounded-md border border-slate-800">
+            <Watchlist
+              symbols={symbols}
+              quotes={stream.quotes}
+              errors={stream.errors}
+              selected={selected}
+              onSelect={setPicked}
+              onRemove={remove}
+            />
+          </div>
+        </aside>
+
+        <section className="rounded-md border border-slate-800 p-4">
+          {selected ? (
+            <>
+              <div className="flex items-baseline justify-between gap-4">
+                <div className="min-w-0">
+                  <h2 className="font-mono text-xl font-semibold">{selected}</h2>
+                  <p className="truncate text-sm text-slate-400">
+                    {quote ? `${quote.name} · ${quote.exchange}` : (stream.errors[selected] ?? ' ')}
+                  </p>
+                </div>
+                {quote && (
+                  <div className="text-right tabular-nums">
+                    <div className="text-2xl">{formatPrice(quote.price, quote.currency)}</div>
+                    <div className={quote.change > 0 ? 'text-emerald-400' : quote.change < 0 ? 'text-rose-400' : 'text-slate-400'}>
+                      {formatChange(quote.change, quote.currency)} ({formatPercent(quote.changePercent)})
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="mt-4 grid h-80 place-items-center rounded border border-dashed border-slate-800 text-sm text-slate-500">
+                Chart (milestone 8)
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-slate-500">Add a symbol to get started.</p>
+          )}
+        </section>
+      </div>
+    </div>
   )
 }
