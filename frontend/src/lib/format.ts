@@ -72,3 +72,13 @@ function fmtTime(): Intl.DateTimeFormat {
   time ??= new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
   return time
 }
+
+/** Plain amount in the currency's precision, no symbol: `235.63`, `71,000`. */
+export function formatAmount(value: number, currency: string): string {
+  return formatNumber(value, digitsFor(currency))
+}
+
+/** Compact volume: `48.2M`, `830K`, `950`. */
+export function formatVolume(value: number): string {
+  return fmt('vol', () => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })).format(value)
+}

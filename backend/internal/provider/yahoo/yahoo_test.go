@@ -249,13 +249,75 @@ func TestCandlesSkipNullsAndFixOrder(t *testing.T) {
 		Close:  []*float64{f(9.5), nil, f(11.5), f(12.5)},
 		Volume: []*float64{f(100), nil, nil, f(300)},
 	})
-	cs := candles(r)
+	cs := candles(r, provider.Interval5m)
 	if len(cs) != 3 || cs[0].Time != 100 || cs[1].Time != 200 || cs[2].Time != 300 {
 		t.Fatalf("candles = %+v", cs)
 	}
 	if cs[0].High != 10 || cs[1].Volume != 0 {
 		t.Errorf("candle fixes wrong: %+v", cs)
 	}
+}
+
+func TestWeeklyTrailingBarFolded(t *testing.T) {
+	srv, _ := fakeYahoo(t)
+	s, err := newSource(t, srv.URL, 0).History(context.Background(), provider.MustParseSymbol("AAPL"), provider.Range5Y, provider.Interval1wk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Fixture ends Mon 2026-12-07 (week bar) + Wed 2026-12-09 16:00 (in-progress bar).
+	n := len(s.Candles)
+	if n != 262 {
+		t.Fatalf("candles = %d, want 262 (trailing bar folded)", n)
+	}
+	last := s.Candles[n-1]
+	if got := time.Unix(last.Time, 0).In(time.UTC).Weekday(); got != time.Monday {
+		t.Errorf("last bar starts %s, want Monday", got)
+	}
+	if last.Close != 352.2699890136719 {
+		t.Errorf("last close = %v", last.Close)
+	}
+	for i := 1; i < n; i++ {
+		if d := s.Candles[i].Time - s.Candles[i-1].Time; d < int64((7*24*time.Hour - periodSlack).Seconds()) {
+			t.Fatalf("bars %d,%d only %ds apart", i-1, i, d)
+		}
+	}
+}
+
+func TestCandlesFoldKeepsDSTWeeks(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	var r chartResult
+	// Mondays 00:00 New York around the 2026-03-08 spring-forward: 167h apart.
+	mar2 := time.Date(2026, 3, 2, 0, 0, 0, 0, mustNY(t)).Unix()
+	mar9 := time.Date(2026, 3, 9, 0, 0, 0, 0, mustNY(t)).Unix()
+	r.Timestamp = []int64{mar2, mar9, mar9 + 2*86400 + 16*3600}
+	r.Indicators.Quote = append(r.Indicators.Quote, struct {
+		Open   []*float64 `json:"open"`
+		High   []*float64 `json:"high"`
+		Low    []*float64 `json:"low"`
+		Close  []*float64 `json:"close"`
+		Volume []*float64 `json:"volume"`
+	}{
+		Open:   []*float64{f(10), f(11), f(12)},
+		High:   []*float64{f(11), f(12), f(15)},
+		Low:    []*float64{f(9), f(10), f(8)},
+		Close:  []*float64{f(10.5), f(11.5), f(13)},
+		Volume: []*float64{f(1), f(2), f(3)},
+	})
+	cs := candles(r, provider.Interval1wk)
+	if len(cs) != 2 || cs[1].Time != mar9 {
+		t.Fatalf("candles = %+v", cs)
+	}
+	if c := cs[1]; c.Close != 13 || c.High != 15 || c.Low != 8 || c.Open != 11 || c.Volume != 2 {
+		t.Errorf("folded bar = %+v", c)
+	}
+}
+
+func mustNY(t *testing.T) *time.Location {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loc
 }
 
 func TestHTTPErrorMapping(t *testing.T) {

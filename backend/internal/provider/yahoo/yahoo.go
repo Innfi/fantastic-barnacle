@@ -97,7 +97,7 @@ func (s *Source) QuoteAndSeries(ctx context.Context, sym provider.Symbol) (provi
 		Currency: r.Meta.Currency,
 		Range:    provider.Range1D,
 		Interval: provider.Interval5m,
-		Candles:  candles(r),
+		Candles:  candles(r, provider.Interval5m),
 		Source:   name,
 	}, nil
 }
@@ -118,7 +118,7 @@ func (s *Source) History(ctx context.Context, sym provider.Symbol, rng provider.
 		Currency: r.Meta.Currency,
 		Range:    rng,
 		Interval: iv,
-		Candles:  candles(r),
+		Candles:  candles(r, iv),
 		Source:   name,
 	}, nil
 }
@@ -280,7 +280,7 @@ func buildQuote(sym provider.Symbol, r chartResult) (provider.Quote, error) {
 	hi, lo, vol := m.RegularMarketDayHigh, m.RegularMarketDayLow, m.RegularMarketVolume
 	if hi <= 0 || lo <= 0 {
 		hi, lo = price, price
-		for _, c := range candles(r) {
+		for _, c := range candles(r, "") {
 			hi, lo = math.Max(hi, c.High), math.Min(lo, c.Low)
 		}
 	}
@@ -303,9 +303,18 @@ func buildQuote(sym provider.Symbol, r chartResult) (provider.Quote, error) {
 	}, nil
 }
 
+// periodSlack absorbs DST shifts when deciding whether a bar starts a new
+// period (a week across a DST change is 167h or 169h).
+const periodSlack = 2 * time.Hour
+
 // candles converts parallel arrays to bars, skipping null bars, enforcing
 // ascending time, and widening high/low to cover open/close (Yahoo data quirk).
-func candles(r chartResult) []provider.Candle {
+//
+// For daily and weekly intervals, Yahoo appends the in-progress session as an
+// extra bar stamped at the last trade time (e.g. a Wednesday 16:00 bar after
+// that week's Monday bar). It falls inside the previous bar's period, so it is
+// folded into that bar instead of drawing the period twice.
+func candles(r chartResult, iv provider.Interval) []provider.Candle {
 	if len(r.Indicators.Quote) == 0 {
 		return []provider.Candle{}
 	}
@@ -317,6 +326,14 @@ func candles(r chartResult) []provider.Candle {
 			continue
 		}
 		if n := len(out); n > 0 && ts <= out[n-1].Time {
+			continue
+		}
+		if n := len(out); n > 0 && !iv.Intraday() &&
+			ts < out[n-1].Time+int64((iv.Duration()-periodSlack).Seconds()) {
+			last := &out[n-1]
+			last.Close = *c
+			last.High = math.Max(last.High, math.Max(*h, *c))
+			last.Low = math.Min(last.Low, math.Min(*l, *c))
 			continue
 		}
 		var v int64

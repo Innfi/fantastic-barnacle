@@ -1,10 +1,27 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { PriceChart } from './components/PriceChart'
+import { RangeToggle } from './components/RangeToggle'
 import { StreamStatus } from './components/StreamStatus'
 import { TickerSearch } from './components/TickerSearch'
 import { Watchlist } from './components/Watchlist'
+import { useHistory } from './hooks/useHistory'
 import { useQuoteStream } from './hooks/useQuoteStream'
 import { useWatchlist } from './hooks/useWatchlist'
+import { applyQuote, isIntraday } from './lib/candles'
+import { MARKET_TZ } from './lib/chartTime'
 import { formatChange, formatPercent, formatPrice } from './lib/format'
+import { RANGES, regionOf, type RangeLabel } from './types/stock'
+
+const RANGE_KEY = 'stockdash.range'
+
+function loadRange(): RangeLabel {
+  try {
+    const v = localStorage.getItem(RANGE_KEY)
+    return RANGES.find((r) => r.label === v)?.label ?? '1M'
+  } catch {
+    return '1M'
+  }
+}
 
 export default function App() {
   const { symbols, add, remove, full } = useWatchlist()
@@ -14,6 +31,28 @@ export default function App() {
   const selected = picked && symbols.includes(picked) ? picked : (symbols[0] ?? null)
   const quote = selected ? stream.quotes[selected] : undefined
   const banner = stream.connError ?? stream.batchError
+
+  const [rangeLabel, setRangeLabel] = useState<RangeLabel>(loadRange)
+  useEffect(() => {
+    try {
+      localStorage.setItem(RANGE_KEY, rangeLabel)
+    } catch {
+      // not persisted
+    }
+  }, [rangeLabel])
+  const { range, interval } = RANGES.find((r) => r.label === rangeLabel)!
+  const intraday = isIntraday(interval)
+  // Intraday charts refetch on every stream snapshot (server-cached; 1D comes
+  // from the same upstream call as the quote). Daily+ follow the live quote.
+  const history = useHistory(selected, range, interval, intraday ? stream.asOf : null)
+  const series = history.series
+  const candles = useMemo(() => {
+    if (!series) return []
+    // While a new request loads, the previous series is still shown: only
+    // apply a quote that belongs to it.
+    const live = series.symbol === selected && series.interval === interval ? quote : undefined
+    return applyQuote(series.candles, live, series.interval)
+  }, [series, selected, interval, quote])
 
   return (
     <div className="mx-auto flex min-h-screen max-w-6xl flex-col p-4">
@@ -50,7 +89,7 @@ export default function App() {
           </div>
         </aside>
 
-        <section className="rounded-md border border-slate-800 p-4">
+        <section className="flex flex-col rounded-md border border-slate-800 p-4">
           {selected ? (
             <>
               <div className="flex items-baseline justify-between gap-4">
@@ -69,8 +108,24 @@ export default function App() {
                   </div>
                 )}
               </div>
-              <div className="mt-4 grid h-80 place-items-center rounded border border-dashed border-slate-800 text-sm text-slate-500">
-                Chart (milestone 8)
+              <div className="mt-4 mb-2 flex items-center justify-between gap-2">
+                <RangeToggle value={rangeLabel} onChange={setRangeLabel} />
+                {series?.stale && !history.loading && (
+                  <span className="text-xs text-amber-400" title="Data source unavailable; showing cached data">
+                    stale
+                  </span>
+                )}
+              </div>
+              <div className="min-h-96 flex-1">
+                <PriceChart
+                  candles={candles}
+                  currency={series?.currency ?? quote?.currency ?? ''}
+                  tz={MARKET_TZ[regionOf(series?.symbol ?? selected)]}
+                  intraday={series ? isIntraday(series.interval) : intraday}
+                  viewKey={series ? `${series.symbol}|${series.range}|${series.interval}` : ''}
+                  loading={history.loading}
+                  error={history.error}
+                />
               </div>
             </>
           ) : (

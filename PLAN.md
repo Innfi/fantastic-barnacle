@@ -50,6 +50,7 @@ Bare 6-digit Korean codes (e.g. `005930`) are resolved via Yahoo search (returns
 - **Non-Latin search queries return 400** (`Invalid Search Query`). Mapped to empty results so the UI shows its "use the 6-digit code" hint.
 - Search mixes in crypto (`005930-USD`) and foreign listings (`AAPL.TO`, `SMSN.IL`); filtered by `quoteType` and `ParseSymbol`.
 - Bars can be null or have high/low not covering open/close; nulls skipped, high/low widened.
+- **Daily/weekly series end with an extra in-progress bar** stamped at the last trade time (AAPL 5y/1wk: Monday week bar, then a Wednesday 16:00 bar). It is folded into the previous bar when it falls inside that bar's period (period minus 2h slack, so 167h DST weeks aren't merged).
 
 ## Backend (Go)
 
@@ -331,6 +332,8 @@ frontend/src/
     watchlist.ts              # localStorage load/save, add/remove, sanitize
     symbol.ts                 # client mirror of backend ParseSymbol
     format.ts                 # price / change / percent / clock formatting
+    chartTime.ts              # shift unix times to exchange-local wall clock for the chart
+    candles.ts                # applyQuote: live quote → last daily/weekly bar
   hooks/useQuoteStream.ts     # React wrapper: debounce, tab visibility
   hooks/useWatchlist.ts       # persisted list, cross-tab sync
   hooks/useHistory.ts
@@ -363,7 +366,8 @@ frontend/src/
 - Browser auto-reconnects on drop (`retry: 5000`); show a "reconnecting" indicator while `readyState === CONNECTING`.
 - A refused connection (non-200, e.g. backend down behind the Vite proxy) makes the browser give up (`CLOSED`): the client retries itself with backoff (5s → 60s) and meanwhile fetches `/api/quotes` once for data and an error reason.
 - The server's `event: error` and the connection's own `error` event share one listener; only the former carries `data`.
-- History (`useHistory`) stays plain `fetch` on `/api/history` — on-demand, cached server-side.
+- History (`useHistory`) stays plain `fetch` on `/api/history` — on-demand, cached server-side. The previous series stays on screen (dimmed) while the next loads.
+- Chart freshness: 1D/5D refetch history on every stream snapshot (`asOf`); daily/weekly patch the last bar with the live quote (`applyQuote`) since their history is cached 30m.
 
 ### UX details
 
@@ -395,7 +399,7 @@ frontend/src/
 5. **Market hours + SSE** — `internal/market` with tests, `/api/stream` (snapshot, ticker, market events, heartbeat, disconnect handling). Stream tests run over real HTTP connections, including a regression test that fails if the per-response write-deadline reset is removed.
 6. **Frontend scaffold** — Vite + React + TS + Tailwind, API client, types, Vite proxy, build to `backend/web/dist`. Vite 8 / React 19 / TS 7 / Tailwind 4 (`@tailwindcss/vite`), Vitest for client tests. `emptyOutDir` wipes `web/dist/.gitkeep`, so a small Vite plugin rewrites it after each build. Dev proxy target overridable with `BACKEND_URL`; Vite dev server listens on `localhost` (IPv6 `::1` on Windows), not `127.0.0.1`.
 7. **Watchlist + search** — `useQuoteStream`, localStorage, add/remove. Symbols are validated client-side (mirror of `ParseSymbol`) because one bad symbol makes `/api/stream` reject the whole list; an unknown but well-formed ticker can still be added and shows a per-row "symbol not found". Search: Enter picks the highlighted result, or adds a typed canonical symbol without waiting; non-Latin queries show the "use the 6-digit code" hint. Verified in headless Chrome against the mock provider (add/remove, persistence across reload, backend restart recovery).
-8. **Candlestick chart** — `lightweight-charts`, volume pane, range toggle.
+8. **Candlestick chart** — `lightweight-charts`, volume pane, range toggle. lightweight-charts v5 (panes: candles 4 : volume 1). It renders timestamps as UTC, so candle times are shifted by the exchange's UTC offset (`chartTime.ts`) and the axis reads exchange-local time; chart locale pinned to `en-GB` so ticks don't follow the OS locale. KRW axis uses a custom price formatter (thousands separators, no decimals). OHLCV legend follows the crosshair. Range persisted in localStorage (default 1M). Backend fix: Yahoo's trailing in-progress bar folded (see quirks).
 9. **Polish** — stat tiles, market status, currency/color/timezone handling, stale/reconnecting/error states.
 10. **Packaging** — embed + SPA fallback, build script, root README, `.gitignore` (`node_modules`, `web/dist/*` except `.gitkeep`, binaries, `.env`).
 
