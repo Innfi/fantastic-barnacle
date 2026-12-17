@@ -1,27 +1,28 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { ColorSetting } from './components/ColorSetting'
+import { MarketStatus } from './components/MarketStatus'
 import { PriceChart } from './components/PriceChart'
 import { RangeToggle } from './components/RangeToggle'
+import { StatTiles } from './components/StatTiles'
 import { StreamStatus } from './components/StreamStatus'
+import { SymbolHeader } from './components/SymbolHeader'
 import { TickerSearch } from './components/TickerSearch'
 import { Watchlist } from './components/Watchlist'
 import { useHistory } from './hooks/useHistory'
+import { usePersistentState } from './hooks/usePersistentState'
 import { useQuoteStream } from './hooks/useQuoteStream'
 import { useWatchlist } from './hooks/useWatchlist'
 import { applyQuote, isIntraday } from './lib/candles'
 import { MARKET_TZ } from './lib/chartTime'
-import { formatChange, formatPercent, formatPrice } from './lib/format'
+import { isConvention, palette } from './lib/colors'
+import { computeStats } from './lib/stats'
 import { RANGES, regionOf, type RangeLabel } from './types/stock'
 
-const RANGE_KEY = 'stockdash.range'
+const isRangeLabel = (v: unknown): v is RangeLabel => RANGES.some((r) => r.label === v)
 
-function loadRange(): RangeLabel {
-  try {
-    const v = localStorage.getItem(RANGE_KEY)
-    return RANGES.find((r) => r.label === v)?.label ?? '1M'
-  } catch {
-    return '1M'
-  }
-}
+// Daily bars for the stat tiles (open, 52-week range) are refetched at most
+// every 30 minutes of stream time; the live quote covers the gap.
+const STATS_REFRESH_SECONDS = 1800
 
 export default function App() {
   const { symbols, add, remove, full } = useWatchlist()
@@ -32,16 +33,11 @@ export default function App() {
   const quote = selected ? stream.quotes[selected] : undefined
   const banner = stream.connError ?? stream.batchError
 
-  const [rangeLabel, setRangeLabel] = useState<RangeLabel>(loadRange)
-  useEffect(() => {
-    try {
-      localStorage.setItem(RANGE_KEY, rangeLabel)
-    } catch {
-      // not persisted
-    }
-  }, [rangeLabel])
+  const [convention, setConvention] = usePersistentState('stockdash.colors', 'auto', isConvention)
+  const [rangeLabel, setRangeLabel] = usePersistentState<RangeLabel>('stockdash.range', '1M', isRangeLabel)
   const { range, interval } = RANGES.find((r) => r.label === rangeLabel)!
   const intraday = isIntraday(interval)
+
   // Intraday charts refetch on every stream snapshot (server-cached; 1D comes
   // from the same upstream call as the quote). Daily+ follow the live quote.
   const history = useHistory(selected, range, interval, intraday ? stream.asOf : null)
@@ -54,11 +50,30 @@ export default function App() {
     return applyQuote(series.candles, live, series.interval)
   }, [series, selected, interval, quote])
 
+  const yearly = useHistory(selected, '1y', '1d', stream.asOf && Math.floor(stream.asOf / STATS_REFRESH_SECONDS))
+  const stats = useMemo(() => {
+    if (!quote) return null
+    const own = yearly.series?.symbol === quote.symbol ? yearly.series.candles : []
+    return computeStats(quote, own)
+  }, [quote, yearly.series])
+
+  const chartSymbol = series?.symbol ?? selected
+  const chartColors = useMemo(
+    () => palette(convention, regionOf(chartSymbol ?? '')),
+    [convention, chartSymbol],
+  )
+
   return (
     <div className="mx-auto flex min-h-screen max-w-6xl flex-col p-4">
-      <header className="mb-4 flex items-center justify-between">
-        <h1 className="text-lg font-semibold">Stock Dashboard</h1>
-        <StreamStatus state={stream} />
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h1 className="text-lg font-semibold">Stock Dashboard</h1>
+          <MarketStatus market={stream.market} />
+        </div>
+        <div className="flex items-center gap-4">
+          <ColorSetting value={convention} onChange={setConvention} />
+          <StreamStatus state={stream} />
+        </div>
       </header>
 
       {banner && (
@@ -85,34 +100,25 @@ export default function App() {
               selected={selected}
               onSelect={setPicked}
               onRemove={remove}
+              convention={convention}
             />
           </div>
         </aside>
 
-        <section className="flex flex-col rounded-md border border-slate-800 p-4">
+        <section className="flex min-w-0 flex-col gap-4 rounded-md border border-slate-800 p-4">
           {selected ? (
             <>
-              <div className="flex items-baseline justify-between gap-4">
-                <div className="min-w-0">
-                  <h2 className="font-mono text-xl font-semibold">{selected}</h2>
-                  <p className="truncate text-sm text-slate-400">
-                    {quote ? `${quote.name} · ${quote.exchange}` : (stream.errors[selected] ?? ' ')}
-                  </p>
-                </div>
-                {quote && (
-                  <div className="text-right tabular-nums">
-                    <div className="text-2xl">{formatPrice(quote.price, quote.currency)}</div>
-                    <div className={quote.change > 0 ? 'text-emerald-400' : quote.change < 0 ? 'text-rose-400' : 'text-slate-400'}>
-                      {formatChange(quote.change, quote.currency)} ({formatPercent(quote.changePercent)})
-                    </div>
-                  </div>
-                )}
-              </div>
-              <div className="mt-4 mb-2 flex items-center justify-between gap-2">
+              <SymbolHeader symbol={selected} quote={quote} error={stream.errors[selected]} convention={convention} />
+              <StatTiles
+                stats={stream.errors[selected] ? null : stats}
+                currency={quote?.currency ?? ''}
+                price={quote?.price ?? null}
+              />
+              <div className="flex items-center justify-between gap-2">
                 <RangeToggle value={rangeLabel} onChange={setRangeLabel} />
                 {series?.stale && !history.loading && (
                   <span className="text-xs text-amber-400" title="Data source unavailable; showing cached data">
-                    stale
+                    stale chart data
                   </span>
                 )}
               </div>
@@ -120,11 +126,12 @@ export default function App() {
                 <PriceChart
                   candles={candles}
                   currency={series?.currency ?? quote?.currency ?? ''}
-                  tz={MARKET_TZ[regionOf(series?.symbol ?? selected)]}
+                  tz={MARKET_TZ[regionOf(chartSymbol ?? '')]}
                   intraday={series ? isIntraday(series.interval) : intraday}
                   viewKey={series ? `${series.symbol}|${series.range}|${series.interval}` : ''}
                   loading={history.loading}
                   error={history.error}
+                  colors={chartColors}
                 />
               </div>
             </>

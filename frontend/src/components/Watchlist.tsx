@@ -1,5 +1,6 @@
+import { palette, toneClass, type Convention } from '../lib/colors'
 import { formatChange, formatPercent, formatPrice } from '../lib/format'
-import type { Quote, Symbol } from '../types/stock'
+import { regionOf, type Quote, type Symbol } from '../types/stock'
 
 interface Props {
   symbols: readonly Symbol[]
@@ -8,9 +9,10 @@ interface Props {
   selected: Symbol | null
   onSelect(sym: Symbol): void
   onRemove(sym: Symbol): void
+  convention: Convention
 }
 
-export function Watchlist({ symbols, quotes, errors, selected, onSelect, onRemove }: Props) {
+export function Watchlist({ symbols, quotes, errors, selected, onSelect, onRemove, convention }: Props) {
   if (symbols.length === 0) {
     return <p className="px-3 py-6 text-center text-sm text-slate-500">Watchlist is empty. Search to add symbols.</p>
   }
@@ -25,6 +27,7 @@ export function Watchlist({ symbols, quotes, errors, selected, onSelect, onRemov
           selected={sym === selected}
           onSelect={onSelect}
           onRemove={onRemove}
+          convention={convention}
         />
       ))}
     </ul>
@@ -38,10 +41,11 @@ interface RowProps {
   selected: boolean
   onSelect(sym: Symbol): void
   onRemove(sym: Symbol): void
+  convention: Convention
 }
 
-function Row({ sym, quote, error, selected, onSelect, onRemove }: RowProps) {
-  const tone = !quote || quote.change === 0 ? 'text-slate-400' : quote.change > 0 ? 'text-emerald-400' : 'text-rose-400'
+function Row({ sym, quote, error, selected, onSelect, onRemove, convention }: RowProps) {
+  const tone = quote ? toneClass(palette(convention, regionOf(sym)), quote.change) : 'text-slate-400'
   return (
     <li className={`group relative flex items-center ${selected ? 'bg-slate-800/70' : 'hover:bg-slate-900'}`}>
       <button
@@ -51,7 +55,16 @@ function Row({ sym, quote, error, selected, onSelect, onRemove }: RowProps) {
         className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-inset"
       >
         <div className="min-w-0 flex-1">
-          <div className="font-mono text-sm font-medium">{sym}</div>
+          <div className="flex items-center gap-1.5 font-mono text-sm font-medium">
+            {sym}
+            {quote?.stale && (
+              <span
+                title="Data source unavailable; showing the last cached quote"
+                className="inline-block size-1.5 rounded-full bg-amber-400"
+                aria-label="stale"
+              />
+            )}
+          </div>
           <div className="truncate text-xs text-slate-400">
             {error ? <span className="text-rose-400">{error}</span> : (quote?.name ?? ' ')}
           </div>

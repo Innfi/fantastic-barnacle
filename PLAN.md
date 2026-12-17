@@ -334,6 +334,9 @@ frontend/src/
     format.ts                 # price / change / percent / clock formatting
     chartTime.ts              # shift unix times to exchange-local wall clock for the chart
     candles.ts                # applyQuote: live quote → last daily/weekly bar
+    stats.ts                  # stat tiles: today's open + 52w range from 1Y daily bars + quote
+    colors.ts                 # up/down palettes: auto (per market) | us | kr
+    time.ts                   # exchange-local time (ET / KST), countdowns
   hooks/useQuoteStream.ts     # React wrapper: debounce, tab visibility
   hooks/useWatchlist.ts       # persisted list, cross-tab sync
   hooks/useHistory.ts
@@ -345,6 +348,8 @@ frontend/src/
     StatTiles.tsx             # open, high, low, prev close, volume, 52w range
     MarketStatus.tsx          # US / KRX open-closed badges
     StreamStatus.tsx          # live / reconnecting / paused / disconnected + last update
+    SymbolHeader.tsx          # price, change, as-of (exchange time), delayed / stale badges
+    ColorSetting.tsx          # up/down color convention select
 ```
 
 ### Range → Yahoo params
@@ -400,7 +405,7 @@ frontend/src/
 6. **Frontend scaffold** — Vite + React + TS + Tailwind, API client, types, Vite proxy, build to `backend/web/dist`. Vite 8 / React 19 / TS 7 / Tailwind 4 (`@tailwindcss/vite`), Vitest for client tests. `emptyOutDir` wipes `web/dist/.gitkeep`, so a small Vite plugin rewrites it after each build. Dev proxy target overridable with `BACKEND_URL`; Vite dev server listens on `localhost` (IPv6 `::1` on Windows), not `127.0.0.1`.
 7. **Watchlist + search** — `useQuoteStream`, localStorage, add/remove. Symbols are validated client-side (mirror of `ParseSymbol`) because one bad symbol makes `/api/stream` reject the whole list; an unknown but well-formed ticker can still be added and shows a per-row "symbol not found". Search: Enter picks the highlighted result, or adds a typed canonical symbol without waiting; non-Latin queries show the "use the 6-digit code" hint. Verified in headless Chrome against the mock provider (add/remove, persistence across reload, backend restart recovery).
 8. **Candlestick chart** — `lightweight-charts`, volume pane, range toggle. lightweight-charts v5 (panes: candles 4 : volume 1). It renders timestamps as UTC, so candle times are shifted by the exchange's UTC offset (`chartTime.ts`) and the axis reads exchange-local time; chart locale pinned to `en-GB` so ticks don't follow the OS locale. KRW axis uses a custom price formatter (thousands separators, no decimals). OHLCV legend follows the crosshair. Range persisted in localStorage (default 1M). Backend fix: Yahoo's trailing in-progress bar folded (see quirks).
-9. **Polish** — stat tiles, market status, currency/color/timezone handling, stale/reconnecting/error states.
+9. **Polish** — stat tiles, market status, currency/color/timezone handling, stale/reconnecting/error states. Tiles: open, prev close, day range, volume, 52W range with position marker; open and 52W come from a separate 1Y/1d history fetch (refetched every 30 min of stream time; the live quote is folded in between). Colors setting `By market` (default: US green-up, KR red-up/blue-down) / `Green up` / `Red up`, persisted, applied to rows, header, legend and chart. Market badges show a countdown to next open/close (exchange time on hover). KR symbols carry a "delayed ~20m" badge; stale quotes get a marker on the row and a header badge. Note: the mock source's daily bars and quote day range are generated independently, so open can fall outside the day range under `PROVIDER=mock`.
 10. **Packaging** — embed + SPA fallback, build script, root README, `.gitignore` (`node_modules`, `web/dist/*` except `.gitkeep`, binaries, `.env`).
 
 ## Out of scope (for now)

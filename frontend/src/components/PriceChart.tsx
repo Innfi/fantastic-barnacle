@@ -11,10 +11,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatChartTime, toChartTime } from '../lib/chartTime'
 import { formatAmount, formatPercent, formatVolume } from '../lib/format'
+import type { Palette } from '../lib/colors'
 import type { Candle } from '../types/stock'
 
-const UP = '#10b981' // emerald-500
-const DOWN = '#f43f5e' // rose-500
 const GRID = '#1e293b' // slate-800
 const BORDER = '#334155' // slate-700
 const TEXT = '#94a3b8' // slate-400
@@ -29,6 +28,7 @@ interface Props {
   viewKey: string
   loading: boolean
   error: string | null
+  colors: Palette
 }
 
 interface Api {
@@ -38,7 +38,7 @@ interface Api {
 }
 
 /** Candlesticks with a volume pane below and an OHLCV legend for the hovered (or last) bar. */
-export function PriceChart({ candles, currency, tz, intraday, viewKey, loading, error }: Props) {
+export function PriceChart({ candles, currency, tz, intraday, viewKey, loading, error, colors }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const api = useRef<Api | null>(null)
   const fittedKey = useRef<string | null>(null)
@@ -61,13 +61,7 @@ export function PriceChart({ candles, currency, tz, intraday, viewKey, loading, 
       // Axis tick labels otherwise follow the OS locale.
       localization: { locale: 'en-GB' },
     })
-    const bars = chart.addSeries(CandlestickSeries, {
-      upColor: UP,
-      downColor: DOWN,
-      wickUpColor: UP,
-      wickDownColor: DOWN,
-      borderVisible: false,
-    })
+    const bars = chart.addSeries(CandlestickSeries, { borderVisible: false })
     const volume = chart.addSeries(
       HistogramSeries,
       { priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false },
@@ -107,18 +101,27 @@ export function PriceChart({ candles, currency, tz, intraday, viewKey, loading, 
   }, [currency, intraday])
 
   useEffect(() => {
+    api.current?.bars.applyOptions({
+      upColor: colors.up,
+      downColor: colors.down,
+      wickUpColor: colors.up,
+      wickDownColor: colors.down,
+    })
+  }, [colors])
+
+  useEffect(() => {
     const a = api.current
     if (!a) return
     const time = (c: Candle) => toChartTime(c.time, tz) as UTCTimestamp
     a.bars.setData(candles.map((c) => ({ time: time(c), open: c.open, high: c.high, low: c.low, close: c.close })))
     a.volume.setData(
-      candles.map((c) => ({ time: time(c), value: c.volume, color: (c.close >= c.open ? UP : DOWN) + '80' })),
+      candles.map((c) => ({ time: time(c), value: c.volume, color: (c.close >= c.open ? colors.up : colors.down) + '80' })),
     )
     if (fittedKey.current !== viewKey && candles.length > 0) {
       a.chart.timeScale().fitContent()
       fittedKey.current = viewKey
     }
-  }, [candles, tz, viewKey])
+  }, [candles, tz, viewKey, colors])
 
   const shown = (hover !== null ? candles[Math.round(hover)] : undefined) ?? candles.at(-1)
   const legend = useMemo(() => {
@@ -141,7 +144,7 @@ export function PriceChart({ candles, currency, tz, intraday, viewKey, loading, 
           <span>O {formatAmount(legend.c.open, currency)}</span>
           <span>H {formatAmount(legend.c.high, currency)}</span>
           <span>L {formatAmount(legend.c.low, currency)}</span>
-          <span className={legend.c.close >= legend.c.open ? 'text-emerald-400' : 'text-rose-400'}>
+          <span className={legend.c.close >= legend.c.open ? colors.upText : colors.downText}>
             C {formatAmount(legend.c.close, currency)} ({formatPercent(legend.pct)})
           </span>
           <span>Vol {formatVolume(legend.c.volume)}</span>
