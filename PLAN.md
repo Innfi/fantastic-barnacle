@@ -389,11 +389,11 @@ frontend/src/
 | Mode | How | Notes |
 |---|---|---|
 | Dev | `go run ./cmd/server` + `npm run dev` | Vite on :5173 proxies `/api` → :8080 (SSE works through the proxy). Same-origin from browser's view → no CORS |
-| Prod / daily use | `npm run build` (outputs to `backend/web/dist`) → `go build -o stockdash ./cmd/server` | Single binary; open `http://127.0.0.1:8080` |
+| Prod / daily use | `build.ps1` (Windows) / `build.sh` → `bin/stockdash(.exe)` | Single binary; open `http://127.0.0.1:8080` |
 
 - Vite `build.outDir: '../backend/web/dist'`, `emptyOutDir: true`.
 - `backend/web/dist/.gitkeep` committed; `//go:embed all:dist` so the build compiles before the first frontend build.
-- Root script (`build.ps1` / npm script) runs both steps.
+- Root scripts `build.ps1` (Windows PowerShell 5.1+) and `build.sh` (POSIX sh, also Git Bash): `npm ci` if `node_modules` is missing → `npm run build` → `go build -trimpath -ldflags '-s -w'` into `bin/`. `-Test` / `--test` runs both test suites first. A failing step exits non-zero.
 
 ## Milestones
 
@@ -406,7 +406,7 @@ frontend/src/
 7. **Watchlist + search** — `useQuoteStream`, localStorage, add/remove. Symbols are validated client-side (mirror of `ParseSymbol`) because one bad symbol makes `/api/stream` reject the whole list; an unknown but well-formed ticker can still be added and shows a per-row "symbol not found". Search: Enter picks the highlighted result, or adds a typed canonical symbol without waiting; non-Latin queries show the "use the 6-digit code" hint. Verified in headless Chrome against the mock provider (add/remove, persistence across reload, backend restart recovery).
 8. **Candlestick chart** — `lightweight-charts`, volume pane, range toggle. lightweight-charts v5 (panes: candles 4 : volume 1). It renders timestamps as UTC, so candle times are shifted by the exchange's UTC offset (`chartTime.ts`) and the axis reads exchange-local time; chart locale pinned to `en-GB` so ticks don't follow the OS locale. KRW axis uses a custom price formatter (thousands separators, no decimals). OHLCV legend follows the crosshair. Range persisted in localStorage (default 1M). Backend fix: Yahoo's trailing in-progress bar folded (see quirks).
 9. **Polish** — stat tiles, market status, currency/color/timezone handling, stale/reconnecting/error states. Tiles: open, prev close, day range, volume, 52W range with position marker; open and 52W come from a separate 1Y/1d history fetch (refetched every 30 min of stream time; the live quote is folded in between). Colors setting `By market` (default: US green-up, KR red-up/blue-down) / `Green up` / `Red up`, persisted, applied to rows, header, legend and chart. Market badges show a countdown to next open/close (exchange time on hover). KR symbols carry a "delayed ~20m" badge; stale quotes get a marker on the row and a header badge. Note: the mock source's daily bars and quote day range are generated independently, so open can fall outside the day range under `PROVIDER=mock`.
-10. **Packaging** — embed + SPA fallback, build script, root README, `.gitignore` (`node_modules`, `web/dist/*` except `.gitkeep`, binaries, `.env`).
+10. **Packaging** — embed + SPA fallback, build script, root README, `.gitignore` (`node_modules`, `web/dist/*` except `.gitkeep`, binaries, `.env`). Embed/SPA fallback and ignore rules landed in milestones 1 and 6; this adds `build.ps1` / `build.sh`, `bin/` in `.gitignore`, `README.md` (+ `docs/screenshot.png`). Verified: PS 5.1 build with tests, failure propagation, a fresh clone building from nothing via `build.sh`, and the packaged binary serving UI, SPA fallback, assets and API. Binary ≈ 8 MB.
 
 ## Out of scope (for now)
 

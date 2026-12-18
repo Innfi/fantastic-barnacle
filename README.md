@@ -1,0 +1,116 @@
+# Stock Dashboard
+
+Personal dashboard for **US** (NYSE/NASDAQ) and **Korean** (KOSPI/KOSDAQ) stocks: a live watchlist, candlestick charts and key stats. It runs as one local binary, needs no API key, and stores nothing on a server.
+
+![Dashboard](docs/screenshot.png)
+<sub>Screenshot uses the built-in mock data source.</sub>
+
+## Features
+
+- **Watchlist**: add by ticker (`AAPL`), English name (`apple`) or 6-digit Korean code (`005930`, which resolves to `.KS`/`.KQ`). Saved in the browser.
+- **Live quotes**: pushed over Server-Sent Events every 60s while a market you watch is open. No polling when markets are closed or the tab is hidden.
+- **Charts**: candlesticks plus volume for 1D / 5D / 1M / 6M / 1Y / 5Y, with the axis in exchange time (ET / KST).
+- **Stats**: open, previous close, day range, volume, 52-week range.
+- **Market status**: US and KRX open/closed badges with countdowns; holidays and early closes included.
+- **Colours**: by market (US green-up, KR red-up/blue-down), or one convention for everything.
+
+## Requirements
+
+| Tool | Version | Needed for |
+|---|---|---|
+| Go | 1.25+ | building the server |
+| Node.js | 20.19+ or 22.12+ | building the frontend |
+
+The built binary needs neither.
+
+## Build and run
+
+```powershell
+# Windows (PowerShell 5.1 or 7)
+.\build.ps1            # add -Test to run all tests first
+.\bin\stockdash.exe
+```
+
+```sh
+# macOS / Linux / Git Bash
+./build.sh             # add --test to run all tests first
+./bin/stockdash
+```
+
+Then open <http://127.0.0.1:8080>.
+
+The build installs frontend dependencies on first run, builds the frontend into `backend/web/dist`, and compiles the Go server with it embedded. The result is a single file of about 8 MB that you can copy anywhere.
+
+## Configuration
+
+Settings are read from environment variables:
+
+| Variable | Default | |
+|---|---|---|
+| `PORT` | `8080` | |
+| `ADDR` | `127.0.0.1` | Local only. There is no authentication, so think twice before using `0.0.0.0`. |
+| `PROVIDER` | `yahoo` | `yahoo` or `mock` (offline fake data) |
+| `HTTP_TIMEOUT` | `10s` | per upstream request |
+| `STREAM_INTERVAL` | `60s` | quote push interval, minimum `5s` |
+
+```powershell
+$env:PORT = '9000'; .\bin\stockdash.exe
+```
+
+```sh
+PORT=9000 ./bin/stockdash
+```
+
+## Development
+
+Run the backend and the Vite dev server in two terminals:
+
+```sh
+cd backend && go run ./cmd/server          # API on :8080; PROVIDER=mock to work offline
+cd frontend && npm install && npm run dev  # UI on http://localhost:5173 with hot reload
+```
+
+Vite proxies `/api` to the backend, so the browser sees one origin and the live stream works the same as in production. Set `BACKEND_URL` to point the proxy somewhere other than `http://127.0.0.1:8080`.
+
+| | Backend (`backend/`) | Frontend (`frontend/`) |
+|---|---|---|
+| Tests | `go test ./...` | `npm test` |
+| Lint | `go vet ./...` | `npm run lint` |
+| Live Yahoo check | `YAHOO_LIVE=1 go test -run Live ./internal/provider/yahoo` | |
+
+## Data notes
+
+- Prices come from Yahoo Finance's **unofficial** endpoints. They can change or rate-limit without notice. Responses are cached (quotes 55s, daily history 30m), and when Yahoo fails you get the last cached data with a "stale" marker instead of an error.
+- **Korean quotes can be about 20 minutes delayed**; KR symbols carry a "delayed" badge.
+- Korean company names are not searchable; use the 6-digit code.
+- Market holidays come from a per-year table in `backend/internal/market/holidays.go`, so update it yearly. KRX 2027 lunar holidays (Seollal, Buddha's Birthday, Chuseok) are not listed until KRX publishes its calendar. On those days the app assumes KRX is open, which costs only a few redundant fetches.
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `bind: Only one usage of each socket address…` / `address already in use` | Another process (or a second copy) is using the port. Stop it or set `PORT`. |
+| Page says *frontend not built* | The server was built without the frontend (e.g. plain `go build`). Use `build.ps1` / `build.sh`. |
+| "Live updates disconnected; retrying in …" | The backend is unreachable. The page retries with backoff (5s up to 60s) and reconnects by itself. |
+| "data source rate limit" | Yahoo is throttling. Cached data keeps showing; it clears on its own. |
+| Dev server not reachable at `127.0.0.1:5173` | On Windows Vite listens on `localhost` (IPv6). Use `http://localhost:5173`. |
+| PowerShell refuses to run `build.ps1` | Execution policy. Run `powershell -ExecutionPolicy Bypass -File .\build.ps1`. |
+
+## Project layout
+
+```
+backend/                Go server (stdlib net/http)
+  cmd/server/           entry point: config, wiring, graceful shutdown
+  internal/provider/    data source interface; yahoo/, mock/, cached/ (TTL + singleflight + stale-on-error)
+  internal/api/         REST handlers and the /api/stream SSE endpoint
+  internal/market/      US / KRX trading hours and holidays
+  web/                  embeds the built frontend (web/dist) with SPA fallback
+frontend/               React + TypeScript + Vite + Tailwind
+  src/lib/              React-free logic (stream client, watchlist, formatting, chart time), unit-tested
+  src/hooks/            React wrappers (useQuoteStream, useWatchlist, useHistory, ...)
+  src/components/       UI
+build.ps1, build.sh     one-step build
+PLAN.md                 design notes and decisions
+```
+
+Design details (provider layer, caching, SSE lifecycle, Yahoo response quirks) are in [PLAN.md](PLAN.md).
