@@ -70,14 +70,13 @@ backend/
     mock/
       mock.go                 # deterministic fake source (offline dev, tests)
     yahoo/
-      yahoo.go                # Yahoo HTTP client, JSON → domain types
-      symbols.go              # canonical ↔ Yahoo symbol mapping
+      yahoo.go                # Yahoo HTTP client, JSON → domain types (canonical symbols = Yahoo symbols, no mapping)
+      types.go                # Yahoo response JSON types
       yahoo_test.go           # parse tests against saved fixtures
       testdata/               # recorded Yahoo responses
     cached/
       cached.go               # decorator: TTL cache + singleflight + stale-on-error
-    fallback/
-      fallback.go             # decorator: try providers in order (optional)
+    fallback/                 # DEFERRED, not implemented: decorator trying providers in order
     providertest/
       contract.go             # shared contract tests every provider must pass
   internal/cache/
@@ -138,7 +137,7 @@ handlers ──► Provider (interface)
                  ▲
           cached.Provider        TTL cache + singleflight + stale-on-error
                  ▲
-          fallback.Provider      optional: [primary, secondary, ...]
+          fallback.Provider      DEFERRED: [primary, secondary, ...]
                  ▲
      yahoo │ finnhub │ mock      concrete sources, built by factory
 ```
@@ -204,21 +203,21 @@ Explicit map (not `init()` self-registration) so available sources are visible i
 **Wiring in `main.go`**
 
 ```go
-primary  := must(provider.New(provider.Config{Name: env("PROVIDER", "yahoo"), ...}, hc))
-p := primary
-if name := env("FALLBACK_PROVIDER", ""); name != "" {
-    p = fallback.New(primary, must(provider.New(provider.Config{Name: name, ...}, hc)))
+if cfg.FallbackProvider != "" {
+    return errors.New("FALLBACK_PROVIDER is not implemented yet; unset it")
 }
-p = cached.New(p, ttls) // outermost: cache wraps everything
-api.NewHandlers(p)
+source, err := registry.New(provider.Config{Name: cfg.Provider, Timeout: cfg.HTTPTimeout}, hc)
+// ...
+p := cached.New(source, cached.DefaultTTLs(), nil) // outermost: cache wraps everything
+handlers := api.NewHandlers(p, nil)
 ```
 
-**Fallback behaviour** (`fallback.Provider`)
+**Fallback behaviour** (`fallback.Provider`) — **deferred, not implemented.** Design for when a second real source exists; it would wrap the sources inside `cached`.
 
 - Per symbol: route to the first provider whose `Capabilities().Markets` covers the symbol's market.
 - On `ErrUpstream` / `ErrRateLimited` / `ErrUnsupported`: try the next eligible provider.
 - On `ErrNotFound`: return immediately (don't mask bad symbols).
-- Response includes `source` field per quote so the UI can show where data came from.
+- Quotes already carry a `source` field in the API; the UI does not display it yet (only useful with more than one source).
 
 **Testing**
 
@@ -232,7 +231,8 @@ api.NewHandlers(p)
 3. Declare `Capabilities`.
 4. Record fixtures; pass `providertest` contract suite.
 5. Add one line to `registry`.
-6. Set `PROVIDER=<name>` (and API key env var if needed).
+6. If it needs a key: load `<SOURCE>_API_KEY` in `config` and pass it as `provider.Config.APIKey` (not wired yet).
+7. Set `PROVIDER=<name>`.
 
 ### API
 
@@ -316,10 +316,10 @@ Implemented in the `cached` decorator, so it applies to any source:
 | `HTTP_TIMEOUT` | `10s` (upstream calls) |
 | `STREAM_INTERVAL` | `60s` |
 | `PROVIDER` | `yahoo` (`yahoo` \| `mock`) |
-| `FALLBACK_PROVIDER` | empty (disabled) |
-| `<SOURCE>_API_KEY` | only for sources that need one (e.g. `FINNHUB_API_KEY`) |
+| `FALLBACK_PROVIDER` | empty. **Deferred**: any value fails at startup |
+| `<SOURCE>_API_KEY` | **Deferred**: not read yet; add with the first source that needs one (e.g. `FINNHUB_API_KEY`) |
 
-No secrets required with the default (`yahoo`). Any future keys go in `backend/.env` (gitignored), never in the frontend.
+No secrets required with the default (`yahoo`). Any future keys are backend env vars, never in the frontend. `.env` files are gitignored but the server does not load them.
 
 ## Frontend
 
@@ -408,6 +408,12 @@ frontend/src/
 9. **Polish** — stat tiles, market status, currency/color/timezone handling, stale/reconnecting/error states. Tiles: open, prev close, day range, volume, 52W range with position marker; open and 52W come from a separate 1Y/1d history fetch (refetched every 30 min of stream time; the live quote is folded in between). Colors setting `By market` (default: US green-up, KR red-up/blue-down) / `Green up` / `Red up`, persisted, applied to rows, header, legend and chart. Market badges show a countdown to next open/close (exchange time on hover). KR symbols carry a "delayed ~20m" badge; stale quotes get a marker on the row and a header badge. Note: the mock source's daily bars and quote day range are generated independently, so open can fall outside the day range under `PROVIDER=mock`.
 10. **Packaging** — embed + SPA fallback, build script, root README, `.gitignore` (`node_modules`, `web/dist/*` except `.gitkeep`, binaries, `.env`). Embed/SPA fallback and ignore rules landed in milestones 1 and 6; this adds `build.ps1` / `build.sh`, `bin/` in `.gitignore`, `README.md` (+ `docs/screenshot.png`). Verified: PS 5.1 build with tests, failure propagation, a fresh clone building from nothing via `build.sh`, and the packaged binary serving UI, SPA fallback, assets and API. Binary ≈ 8 MB.
 
+## Open items
+
+- **`fallback` decorator** — deferred until a second real source exists (with only Yahoo and the mock, it could only fall back to fake prices).
+- **API key loading** (`<SOURCE>_API_KEY`) — deferred until a source needs one.
+- **KRX 2027 lunar holidays** — add once KRX publishes its calendar.
+
 ## Out of scope (for now)
 
 - Tick-level realtime data / WebSocket (SSE at 60s is enough)
@@ -421,7 +427,7 @@ frontend/src/
 
 | Risk | Mitigation |
 |---|---|
-| Yahoo changes/blocks unofficial endpoints | Factory layer: add new source package + flip `PROVIDER`; fixture tests catch format changes; `fallback` decorator for partial coverage (e.g. Finnhub for US, KIS for KR) |
+| Yahoo changes/blocks unofficial endpoints | Factory layer: add new source package + flip `PROVIDER`; fixture tests catch format changes; `fallback` decorator (deferred) for partial coverage (e.g. Finnhub for US, KIS for KR) |
 | Rate limiting | TTL cache, singleflight, concurrency limit; stream skips fetches when markets closed; frontend closes stream when tab hidden |
 | Long-lived SSE killed by server timeouts | Per-response write-deadline reset; heartbeat every 30s |
 | Holiday table goes stale | Unknown year → assume open on weekdays (extra fetches, not missing data); yearly update. **TODO: add KRX 2027 lunar holidays** |
