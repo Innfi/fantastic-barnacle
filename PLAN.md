@@ -33,6 +33,9 @@ Quotes are derived from the chart endpoint's `meta` (`regularMarketPrice`, `prev
 | US (NYSE/NASDAQ) | none | `AAPL`, `MSFT` |
 | KOSPI | `.KS` | `005930.KS` (Samsung Electronics) |
 | KOSDAQ | `.KQ` | `<6-digit code>.KQ` |
+| Index | `^` prefix, fixed list | `^GSPC` (S&P 500), `^VIX`, `^KS11` (KOSPI), `^KQ11` (KOSDAQ) |
+
+Indices use `Market` `IX`; their trading-hours region comes from `provider.SupportedIndices` (`Symbol.Region()`; `^GSPC`/`^VIX` → US, `^KS11`/`^KQ11` → KR). The list is fixed because every symbol needs known hours: other `^` symbols (`^N225`, `^KS200`) are rejected. The frontend mirrors the list (`INDICES` in `types/stock.ts`), shows index values as points without a currency sign, and hides the volume pane when a series has no volume (VIX). VIX is calculated ~03:15–16:15 ET but updates only in regular US hours.
 
 Bare 6-digit Korean codes (e.g. `005930`) are resolved via Yahoo search (returns the correct `.KS`/`.KQ` listing); only if search has no match does the source probe the chart endpoint `.KS` then `.KQ`. Resolution happens only in `Provider.Search`; every other call takes strict canonical symbols (`ParseSymbol` rejects bare codes).
 
@@ -44,7 +47,8 @@ Bare 6-digit Korean codes (e.g. `005930`) are resolved via Yahoo search (returns
 
 ### Response quirks (verified live, 2026-12-10; recorded in `yahoo/testdata/`)
 
-- **Wrong market suffix doesn't 404.** `005930.KQ` (a KOSPI stock) returns 200 with a junk `instrumentType: MUTUALFUND` record and no candles. The source treats anything not `EQUITY`/`ETF`, or whose `meta.symbol` differs, as not found. Status-code probing alone would be wrong.
+- **Wrong market suffix doesn't 404.** `005930.KQ` (a KOSPI stock) returns 200 with a junk `instrumentType: MUTUALFUND` record and no candles. The source treats a record whose type doesn't fit the symbol (`EQUITY`/`ETF`, or `INDEX` for an index), or whose `meta.symbol` differs, as not found. Status-code probing alone would be wrong.
+- **Indices** (`^GSPC`, `^VIX`, `^KS11`, `^KQ11`) come back as `INDEX` with prices in the exchange currency field (USD/KRW) but are points. `^VIX` reports zero volume everywhere. Search for "kospi" also returns look-alikes (`^KS200`, `KOSPI.KS`, `KOSPI-26.KS`), dropped by `ParseSymbol`.
 - **`chartPreviousClose` is the close before the requested range**, not yesterday's close. Use `meta.previousClose` (present for `range=1d`), else derive from `regularMarketChangePercent`.
 - **`fulldayChange` includes extended hours** (AAPL: −2.69 vs regular −1.78). Not used.
 - **Non-Latin search queries return 400** (`Invalid Search Query`). Mapped to empty results so the UI shows its "use the 6-digit code" hint.
@@ -407,6 +411,7 @@ frontend/src/
 8. **Candlestick chart** — `lightweight-charts`, volume pane, range toggle. lightweight-charts v5 (panes: candles 4 : volume 1). It renders timestamps as UTC, so candle times are shifted by the exchange's UTC offset (`chartTime.ts`) and the axis reads exchange-local time; chart locale pinned to `en-GB` so ticks don't follow the OS locale. KRW axis uses a custom price formatter (thousands separators, no decimals). OHLCV legend follows the crosshair. Range persisted in localStorage (default 1M). Backend fix: Yahoo's trailing in-progress bar folded (see quirks).
 9. **Polish** — stat tiles, market status, currency/color/timezone handling, stale/reconnecting/error states. Tiles: open, prev close, day range, volume, 52W range with position marker; open and 52W come from a separate 1Y/1d history fetch (refetched every 30 min of stream time; the live quote is folded in between). Colors setting `By market` (default: US green-up, KR red-up/blue-down) / `Green up` / `Red up`, persisted, applied to rows, header, legend and chart. Market badges show a countdown to next open/close (exchange time on hover). KR symbols carry a "delayed ~20m" badge; stale quotes get a marker on the row and a header badge. Note: the mock source's daily bars and quote day range are generated independently, so open can fall outside the day range under `PROVIDER=mock`.
 10. **Packaging** — embed + SPA fallback, build script, root README, `.gitignore` (`node_modules`, `web/dist/*` except `.gitkeep`, binaries, `.env`). Embed/SPA fallback and ignore rules landed in milestones 1 and 6; this adds `build.ps1` / `build.sh`, `bin/` in `.gitignore`, `README.md` (+ `docs/screenshot.png`). Verified: PS 5.1 build with tests, failure propagation, a fresh clone building from nothing via `build.sh`, and the packaged binary serving UI, SPA fallback, assets and API. Binary ≈ 8 MB.
+10a. **ETFs and indices** (after milestone 10) — ETFs (US and KR) already worked; added the four indices above end to end (symbol parsing both sides, Yahoo `INDEX` handling, mock entries, points formatting, hidden empty volume pane, "index" badge). Fixed a search bug found while testing: Enter pressed before the results for the typed text arrived used the stale list or added the text as a US ticker ("kospi" → `KOSPI`); Enter now waits for the matching results. Verified against live Yahoo in headless Chrome.
 
 ## Open items
 

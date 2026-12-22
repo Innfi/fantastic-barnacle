@@ -5,6 +5,8 @@ import { MAX_SYMBOLS } from '../lib/watchlist'
 import { isBareKRCode, parseSymbol } from '../lib/symbol'
 import type { SearchResult, Symbol } from '../types/stock'
 
+const TYPE_LABEL: Record<string, string> = { ETF: ' · ETF', INDEX: ' · Index' }
+
 interface Props {
   onAdd(sym: Symbol): void
   has(sym: Symbol): boolean
@@ -24,18 +26,31 @@ export function TickerSearch({ onAdd, has, full }: Props) {
   const debounced = useDebouncedValue(query.trim(), 250)
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
+  // Text for which Enter was pressed before its results arrived; resolved when
+  // they land. Without this, Enter on "kospi" or "vix" while the previous
+  // results are still shown would add them as (nonexistent) US tickers.
+  const pendingEnter = useRef<string | null>(null)
+  const resolveEnter = useRef<(items: SearchResult[], text: string) => void>(() => {})
 
   useEffect(() => {
     if (!debounced) return
     const ctl = new AbortController()
+    const settle = (items: SearchResult[]) => {
+      if (pendingEnter.current === debounced) {
+        pendingEnter.current = null
+        resolveEnter.current(items, debounced)
+      }
+    }
     search(debounced, ctl.signal).then(
       (items) => {
         setResults({ query: debounced, state: 'ok', items })
         setActive(0)
+        settle(items)
       },
       (err: unknown) => {
         if (!ctl.signal.aborted) {
           setResults({ query: debounced, state: 'error', message: err instanceof Error ? err.message : String(err) })
+          settle([])
         }
       },
     )
@@ -57,6 +72,16 @@ export function TickerSearch({ onAdd, has, full }: Props) {
     inputRef.current?.focus()
   }
 
+  // Enter picks the highlighted result, else a canonical symbol typed directly.
+  const enterWith = (list: SearchResult[], index: number, text: string) => {
+    const pick = list[index] ?? list[0]
+    const sym = pick?.symbol ?? parseSymbol(text)
+    if (sym) add(sym)
+  }
+  useEffect(() => {
+    resolveEnter.current = (list, text) => enterWith(list, 0, text)
+  })
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     switch (e.key) {
       case 'ArrowDown':
@@ -70,11 +95,11 @@ export function TickerSearch({ onAdd, has, full }: Props) {
         break
       case 'Enter': {
         e.preventDefault()
-        // Pick from results only if they match what's typed; a canonical
-        // symbol (e.g. "AAPL") can be added without waiting for search.
-        const pick = current ? items[active] : undefined
-        if (pick) add(pick.symbol)
-        else if (direct) add(direct)
+        if (!typed) break
+        // Results on screen may belong to an earlier query: only use them if
+        // they match what's typed, otherwise act once the right ones arrive.
+        if (current) enterWith(items, active, typed)
+        else pendingEnter.current = typed
         break
       }
       case 'Escape':
@@ -94,6 +119,7 @@ export function TickerSearch({ onAdd, has, full }: Props) {
         value={query}
         disabled={full}
         onChange={(e) => {
+          pendingEnter.current = null
           setQuery(e.target.value)
           setOpen(true)
         }}
@@ -142,7 +168,7 @@ export function TickerSearch({ onAdd, has, full }: Props) {
                     <span className="w-24 shrink-0 font-mono">{r.symbol}</span>
                     <span className="min-w-0 flex-1 truncate">{r.name}</span>
                     <span className="shrink-0 text-xs text-slate-500">
-                      {added ? 'added' : `${r.exchange}${r.type === 'ETF' ? ' · ETF' : ''}`}
+                      {added ? 'added' : `${r.exchange}${TYPE_LABEL[r.type] ?? ''}`}
                     </span>
                   </li>
                 )

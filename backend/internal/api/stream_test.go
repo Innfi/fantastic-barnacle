@@ -274,3 +274,13 @@ func TestStreamSurvivesServerWriteTimeout(t *testing.T) {
 		t.Fatalf("only %d quotes events in 500ms; stream likely cut by WriteTimeout", quotes)
 	}
 }
+
+func TestRegionsOfIndices(t *testing.T) {
+	got := regionsOf([]provider.Symbol{provider.MustParseSymbol("^KS11"), provider.MustParseSymbol("^VIX")})
+	if !got[provider.RegionKR] || !got[provider.RegionUS] || len(got) != 2 {
+		t.Errorf("regionsOf = %v", got)
+	}
+	if got := regionsOf([]provider.Symbol{provider.MustParseSymbol("^KQ11")}); got[provider.RegionUS] {
+		t.Errorf("^KQ11 counted as US: %v", got)
+	}
+}

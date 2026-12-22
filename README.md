@@ -1,18 +1,28 @@
 # Stock Dashboard
 
-Personal dashboard for **US** (NYSE/NASDAQ) and **Korean** (KOSPI/KOSDAQ) stocks: a live watchlist, candlestick charts and key stats. It runs as one local binary, needs no API key, and stores nothing on a server.
+Personal dashboard for **US** (NYSE/NASDAQ) and **Korean** (KOSPI/KOSDAQ) stocks and ETFs, plus the S&P 500, VIX, KOSPI and KOSDAQ indices: a live watchlist, candlestick charts and key stats. It runs as one local binary, needs no API key, and stores nothing on a server.
 
 ![Dashboard](docs/screenshot.png)
 <sub>Screenshot uses the built-in mock data source.</sub>
 
 ## Features
 
-- **Watchlist**: add by ticker (`AAPL`), English name (`apple`) or 6-digit Korean code (`005930`, which resolves to `.KS`/`.KQ`). Saved in the browser.
+- **Watchlist**: add by ticker (`AAPL`), English name (`apple`) or 6-digit Korean code (`005930`, which resolves to `.KS`/`.KQ`). Saved in the browser. See [Symbols](#symbols).
 - **Live quotes**: pushed over Server-Sent Events every 60s while a market you watch is open. No polling when markets are closed or the tab is hidden.
 - **Charts**: candlesticks plus volume for 1D / 5D / 1M / 6M / 1Y / 5Y, with the axis in exchange time (ET / KST).
 - **Stats**: open, previous close, day range, volume, 52-week range.
 - **Market status**: US and KRX open/closed badges with countdowns; holidays and early closes included.
 - **Colours**: by market (US green-up, KR red-up/blue-down), or one convention for everything.
+
+## Symbols
+
+| Kind | Examples | Notes |
+|---|---|---|
+| US stocks and ETFs | `AAPL`, `SPY`, `QQQ` | |
+| Korean stocks and ETFs | `005930.KS` (KOSPI), `247540.KQ` (KOSDAQ), `069500.KS` (KODEX 200) | Type the 6-digit code; search adds the right suffix |
+| Indices | `^GSPC` (S&P 500), `^VIX`, `^KS11` (KOSPI), `^KQ11` (KOSDAQ) | Search `s&p 500`, `vix`, `kospi`, `kosdaq`, or type the symbol |
+
+Indices are shown in points (no currency sign). Only these four are supported, because each needs known trading hours; others such as `^N225` are rejected. VIX has no volume, so its volume pane is hidden. VIX is calculated from about 03:15 ET, but the app updates it only during regular US hours (09:30–16:00 ET).
 
 ## Requirements
 

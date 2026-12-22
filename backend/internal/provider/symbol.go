@@ -13,6 +13,7 @@ const (
 	MarketUS Market = "US" // NYSE / NASDAQ / AMEX
 	MarketKS Market = "KS" // KRX KOSPI
 	MarketKQ Market = "KQ" // KRX KOSDAQ
+	MarketIX Market = "IX" // market index from SupportedIndices (^GSPC, ^KS11, ...)
 )
 
 // Region groups markets that share trading hours.
@@ -23,7 +24,34 @@ const (
 	RegionKR Region = "KR"
 )
 
-// Region returns the trading-hours region of the market.
+// Index is a supported market index. Indices are a fixed list because each
+// needs a known trading-hours region; arbitrary "^" symbols (e.g. ^N225) are
+// rejected rather than shown with the wrong hours.
+type Index struct {
+	Symbol string // canonical and Yahoo form, e.g. "^GSPC"
+	Name   string
+	Region Region
+}
+
+// SupportedIndices lists the indices the app accepts, in display order.
+var SupportedIndices = []Index{
+	{"^GSPC", "S&P 500", RegionUS},
+	{"^VIX", "CBOE Volatility Index", RegionUS},
+	{"^KS11", "KOSPI Composite Index", RegionKR},
+	{"^KQ11", "KOSDAQ Composite Index", RegionKR},
+}
+
+func lookupIndex(code string) (Index, bool) {
+	for _, ix := range SupportedIndices {
+		if ix.Symbol == code {
+			return ix, true
+		}
+	}
+	return Index{}, false
+}
+
+// Region returns the trading-hours region of the market. For MarketIX the
+// region depends on the index; use Symbol.Region.
 func (m Market) Region() Region {
 	if m == MarketKS || m == MarketKQ {
 		return RegionKR
@@ -36,6 +64,7 @@ func (m Market) Region() Region {
 //
 //	US: "AAPL", "BRK-B"
 //	KR: "005930.KS", "<code>.KQ"
+//	Index: "^GSPC", "^VIX", "^KS11", "^KQ11" (Code holds the full symbol)
 type Symbol struct {
 	Code   string
 	Market Market
@@ -51,6 +80,12 @@ var (
 // and KOSDAQ and must be resolved through Provider.Search first.
 func ParseSymbol(s string) (Symbol, error) {
 	s = strings.ToUpper(strings.TrimSpace(s))
+	if strings.HasPrefix(s, "^") {
+		if _, ok := lookupIndex(s); !ok {
+			return Symbol{}, fmt.Errorf("%w: %q: unsupported index (supported: %s)", ErrInvalidSymbol, s, indexList())
+		}
+		return Symbol{Code: s, Market: MarketIX}, nil
+	}
 	if code, suffix, ok := cutLast(s, "."); ok && (suffix == "KS" || suffix == "KQ") {
 		if !krCode.MatchString(code) {
 			return Symbol{}, fmt.Errorf("%w: %q: Korean code must be 6 characters", ErrInvalidSymbol, s)
@@ -80,9 +115,30 @@ func IsBareKRCode(s string) bool {
 	return krCode.MatchString(strings.ToUpper(strings.TrimSpace(s)))
 }
 
+func indexList() string {
+	names := make([]string, len(SupportedIndices))
+	for i, ix := range SupportedIndices {
+		names[i] = ix.Symbol
+	}
+	return strings.Join(names, ", ")
+}
+
+// IsIndex reports whether s is a market index.
+func (s Symbol) IsIndex() bool { return s.Market == MarketIX }
+
+// Region returns the trading-hours region of the symbol.
+func (s Symbol) Region() Region {
+	if s.Market == MarketIX {
+		if ix, ok := lookupIndex(s.Code); ok {
+			return ix.Region
+		}
+	}
+	return s.Market.Region()
+}
+
 // String returns the canonical form.
 func (s Symbol) String() string {
-	if s.Market == MarketUS {
+	if s.Market == MarketUS || s.Market == MarketIX {
 		return s.Code
 	}
 	return s.Code + "." + string(s.Market)

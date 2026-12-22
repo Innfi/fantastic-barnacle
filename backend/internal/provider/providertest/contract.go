@@ -226,7 +226,7 @@ func expectResult(t *testing.T, p provider.Provider, q string, want provider.Sym
 }
 
 func currencyFor(sym provider.Symbol) string {
-	if sym.Market.Region() == provider.RegionKR {
+	if sym.Region() == provider.RegionKR {
 		return "KRW"
 	}
 	return "USD"

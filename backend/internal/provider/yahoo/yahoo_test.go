@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -46,6 +47,10 @@ func fakeYahoo(t *testing.T) (*httptest.Server, *atomic.Int32) {
 				"005930.KS": "chart_005930.KS_1d.json",
 				"247540.KQ": "chart_247540.KQ_1d.json",
 				"005930.KQ": "chart_005930.KQ_bogus.json",
+				"^GSPC":     "chart_GSPC_1d.json",
+				"^VIX":      "chart_VIX_1d.json",
+				"^KS11":     "chart_KS11_1d.json",
+				"SPXX":      "chart_GSPC_1d.json", // equity symbol answered with an index record
 			}[sym]
 			switch {
 			case sym == "AAPL" && (rng == "5y" || rng == "1y" || rng == "6mo"):
@@ -69,7 +74,7 @@ func fakeYahoo(t *testing.T) (*httptest.Server, *atomic.Int32) {
 					return
 				}
 			}
-			file := map[string]string{"samsung": "search_samsung.json", "005930": "search_005930.json", "aapl": "search_aapl.json"}[strings.ToLower(q)]
+			file := map[string]string{"samsung": "search_samsung.json", "005930": "search_005930.json", "aapl": "search_aapl.json", "vix": "search_vix.json", "kospi": "search_kospi.json"}[strings.ToLower(q)]
 			if file == "" {
 				_, _ = w.Write([]byte(`{"quotes":[]}`))
 				return
@@ -320,6 +325,67 @@ func mustNY(t *testing.T) *time.Location {
 	return loc
 }
 
+func TestIndices(t *testing.T) {
+	srv, _ := fakeYahoo(t)
+	s := newSource(t, srv.URL, 0)
+	ctx := context.Background()
+
+	tests := []struct {
+		sym              string
+		price, prev, vol float64
+		currency         string
+	}{
+		{"^GSPC", 7349.16, 7301.33, 2973489000, "USD"},
+		{"^VIX", 18.12, 17.39, 0, "USD"}, // VIX has no volume
+		{"^KS11", 5173.41, 5290.34, 169452, "KRW"},
+	}
+	for _, tc := range tests {
+		q, err := s.Quote(ctx, provider.MustParseSymbol(tc.sym))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.sym, err)
+		}
+		if q.Price != tc.price || q.PrevClose != tc.prev || float64(q.Volume) != tc.vol || q.Currency != tc.currency || q.Name == "" {
+			t.Errorf("%s quote = %+v", tc.sym, q)
+		}
+	}
+
+	// An equity symbol answered with an INDEX record is not that symbol.
+	if _, err := s.Quote(ctx, provider.MustParseSymbol("SPXX")); !errors.Is(err, provider.ErrNotFound) {
+		t.Errorf("SPXX err = %v, want ErrNotFound", err)
+	}
+
+	for q, want := range map[string]string{"vix": "^VIX", "kospi": "^KS11"} {
+		rs, err := s.Search(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range rs {
+			got = append(got, r.Symbol.String())
+		}
+		// Unsupported indices (^VVIX, ^KS200, KOSPI.KS) are dropped; ETFs stay.
+		if len(rs) == 0 || got[0] != want || rs[0].Type != "INDEX" || slices.ContainsFunc(got[1:], func(s string) bool { return strings.HasPrefix(s, "^") || strings.HasPrefix(s, "KOSPI") }) {
+			t.Errorf("Search(%q) = %v", q, got)
+		}
+	}
+}
+
+func TestTypeMatches(t *testing.T) {
+	idx, eq := provider.MustParseSymbol("^GSPC"), provider.MustParseSymbol("AAPL")
+	for _, tc := range []struct {
+		sym  provider.Symbol
+		typ  string
+		want bool
+	}{
+		{idx, "INDEX", true}, {idx, "EQUITY", false}, {idx, "ETF", false},
+		{eq, "EQUITY", true}, {eq, "ETF", true}, {eq, "INDEX", false}, {eq, "MUTUALFUND", false},
+	} {
+		if got := typeMatches(tc.sym, tc.typ); got != tc.want {
+			t.Errorf("typeMatches(%s, %s) = %v", tc.sym, tc.typ, got)
+		}
+	}
+}
+
 func TestHTTPErrorMapping(t *testing.T) {
 	tests := map[int]error{
 		http.StatusTooManyRequests:     provider.ErrRateLimited,
@@ -393,6 +459,10 @@ func TestLive(t *testing.T) {
 			provider.MustParseSymbol("AAPL"),
 			provider.MustParseSymbol("005930.KS"),
 			provider.MustParseSymbol("247540.KQ"),
+			provider.MustParseSymbol("^GSPC"),
+			provider.MustParseSymbol("^VIX"),
+			provider.MustParseSymbol("^KS11"),
+			provider.MustParseSymbol("^KQ11"),
 		},
 		Unknown:      provider.MustParseSymbol("ZZZZQ"),
 		SearchQuery:  "samsung",

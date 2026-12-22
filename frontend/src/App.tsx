@@ -16,7 +16,7 @@ import { applyQuote, isIntraday } from './lib/candles'
 import { MARKET_TZ } from './lib/chartTime'
 import { isConvention, palette } from './lib/colors'
 import { computeStats } from './lib/stats'
-import { RANGES, regionOf, type RangeLabel } from './types/stock'
+import { displayCurrency, RANGES, regionOf, type RangeLabel } from './types/stock'
 
 const isRangeLabel = (v: unknown): v is RangeLabel => RANGES.some((r) => r.label === v)
 
@@ -111,7 +111,7 @@ export default function App() {
               <SymbolHeader symbol={selected} quote={quote} error={stream.errors[selected]} convention={convention} />
               <StatTiles
                 stats={stream.errors[selected] ? null : stats}
-                currency={quote?.currency ?? ''}
+                currency={displayCurrency(selected, quote?.currency ?? '')}
                 price={quote?.price ?? null}
               />
               <div className="flex items-center justify-between gap-2">
@@ -125,7 +125,7 @@ export default function App() {
               <div className="min-h-96 flex-1">
                 <PriceChart
                   candles={candles}
-                  currency={series?.currency ?? quote?.currency ?? ''}
+                  currency={displayCurrency(chartSymbol ?? '', series?.currency ?? quote?.currency ?? '')}
                   tz={MARKET_TZ[regionOf(chartSymbol ?? '')]}
                   intraday={series ? isIntraday(series.interval) : intraday}
                   viewKey={series ? `${series.symbol}|${series.range}|${series.interval}` : ''}

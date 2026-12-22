@@ -14,9 +14,10 @@ function digitsFor(currency: string): number {
   return currency === 'KRW' ? 0 : 2
 }
 
-/** `$235.63`, `₩71,000`. Unknown currency → plain number. */
+/** `$235.63`, `₩71,000`. No or unknown currency (e.g. index points) → plain number. */
 export function formatPrice(value: number, currency: string): string {
   const d = digitsFor(currency)
+  if (!currency) return formatNumber(value, d)
   try {
     return fmt(`p:${currency}`, () =>
       new Intl.NumberFormat('en-US', {

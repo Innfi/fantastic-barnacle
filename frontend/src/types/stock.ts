@@ -84,7 +84,28 @@ export const RANGES = [
 
 export type RangeLabel = (typeof RANGES)[number]['label']
 
-/** Trading-hours region of a canonical symbol (.KS/.KQ → KR, else US). */
+/** Supported market indices (mirror of backend provider.SupportedIndices). */
+export const INDICES: Readonly<Record<string, { name: string; region: Region }>> = {
+  '^GSPC': { name: 'S&P 500', region: 'US' },
+  '^VIX': { name: 'CBOE Volatility Index', region: 'US' },
+  '^KS11': { name: 'KOSPI Composite Index', region: 'KR' },
+  '^KQ11': { name: 'KOSDAQ Composite Index', region: 'KR' },
+}
+
+export function isIndex(sym: Symbol): boolean {
+  return Object.hasOwn(INDICES, sym)
+}
+
+/** Trading-hours region of a canonical symbol (.KS/.KQ and KR indices → KR, else US). */
 export function regionOf(sym: Symbol): Region {
+  if (isIndex(sym)) return INDICES[sym].region
   return /\.(KS|KQ)$/i.test(sym) ? 'KR' : 'US'
+}
+
+/**
+ * Currency to format a symbol's values with. Indices are points, not money:
+ * '' formats as a plain 2-decimal number without a currency sign.
+ */
+export function displayCurrency(sym: Symbol, currency: string): string {
+  return isIndex(sym) ? '' : currency
 }

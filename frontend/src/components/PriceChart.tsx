@@ -109,6 +109,13 @@ export function PriceChart({ candles, currency, tz, intraday, viewKey, loading, 
     })
   }, [colors])
 
+  // Some series carry no volume at all (VIX): hide the empty pane.
+  const hasVolume = candles.some((c) => c.volume > 0)
+
+  useEffect(() => {
+    api.current?.chart.panes()[1]?.setVisible(hasVolume)
+  }, [hasVolume])
+
   useEffect(() => {
     const a = api.current
     if (!a) return
@@ -147,7 +154,7 @@ export function PriceChart({ candles, currency, tz, intraday, viewKey, loading, 
           <span className={legend.c.close >= legend.c.open ? colors.upText : colors.downText}>
             C {formatAmount(legend.c.close, currency)} ({formatPercent(legend.pct)})
           </span>
-          <span>Vol {formatVolume(legend.c.volume)}</span>
+          {hasVolume && <span>Vol {formatVolume(legend.c.volume)}</span>}
         </div>
       )}
       <div

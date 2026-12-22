@@ -75,7 +75,7 @@ func TestQuotes(t *testing.T) {
 		"missing":      "/api/quotes",
 		"empty":        "/api/quotes?symbols=,,",
 		"bare kr code": "/api/quotes?symbols=005930",
-		"garbage":      "/api/quotes?symbols=AAPL,%5EGSPC",
+		"garbage":      "/api/quotes?symbols=AAPL,%5EN225", // unsupported index
 		"too many":     "/api/quotes?symbols=" + manySymbols(MaxSymbols+1),
 	}
 	for name, target := range bad {

@@ -35,6 +35,10 @@ var universe = map[provider.Symbol]entry{
 	provider.MustParseSymbol("005930.KS"): {"Samsung Electronics", "KOSPI", "EQUITY", 71300, 14_000_000},
 	provider.MustParseSymbol("000660.KS"): {"SK hynix", "KOSPI", "EQUITY", 182400, 3_000_000},
 	provider.MustParseSymbol("999990.KQ"): {"Mock KOSDAQ Corp.", "KOSDAQ", "EQUITY", 15250, 800_000},
+	provider.MustParseSymbol("^GSPC"):     {"S&P 500", "S&P", "INDEX", 6050.25, 2_800_000_000},
+	provider.MustParseSymbol("^VIX"):      {"CBOE Volatility Index", "Cboe", "INDEX", 17.40, 0}, // no volume, like Yahoo
+	provider.MustParseSymbol("^KS11"):     {"KOSPI Composite Index", "KOSPI", "INDEX", 2480.12, 450_000},
+	provider.MustParseSymbol("^KQ11"):     {"KOSDAQ Composite Index", "KOSDAQ", "INDEX", 690.55, 900_000},
 }
 
 // Source is the mock provider.
@@ -54,7 +58,7 @@ func (s *Source) Name() string { return name }
 
 func (s *Source) Capabilities() provider.Capabilities {
 	return provider.Capabilities{
-		Markets:   []provider.Market{provider.MarketUS, provider.MarketKS, provider.MarketKQ},
+		Markets:   []provider.Market{provider.MarketUS, provider.MarketKS, provider.MarketKQ, provider.MarketIX},
 		Intervals: provider.AllIntervals,
 		Search:    true,
 	}
@@ -122,7 +126,7 @@ func (s *Source) Search(ctx context.Context, query string) ([]provider.SearchRes
 	for sym, e := range universe {
 		match := strings.Contains(sym.String(), q) || strings.Contains(strings.ToUpper(e.name), q)
 		if bare {
-			match = sym.Market.Region() == provider.RegionKR && sym.Code == q
+			match = sym.Region() == provider.RegionKR && sym.Code == q
 		}
 		if match {
 			out = append(out, provider.SearchResult{Symbol: sym, Name: e.name, Exchange: e.exchange, Type: e.typ})
@@ -207,15 +211,15 @@ func candleCount(rng provider.Range, iv provider.Interval) int {
 }
 
 func currency(sym provider.Symbol) string {
-	if sym.Market.Region() == provider.RegionKR {
+	if sym.Region() == provider.RegionKR {
 		return "KRW"
 	}
 	return "USD"
 }
 
-// roundPrice: KRW in whole won, USD in cents.
+// roundPrice: KRW stocks in whole won; USD and all index points to 2 decimals.
 func roundPrice(sym provider.Symbol, v float64) float64 {
-	if sym.Market.Region() == provider.RegionKR {
+	if sym.Region() == provider.RegionKR && !sym.IsIndex() {
 		return math.Round(v)
 	}
 	return math.Round(v*100) / 100

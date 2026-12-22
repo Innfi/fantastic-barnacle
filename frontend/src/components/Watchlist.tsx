@@ -1,6 +1,6 @@
 import { palette, toneClass, type Convention } from '../lib/colors'
 import { formatChange, formatPercent, formatPrice } from '../lib/format'
-import { regionOf, type Quote, type Symbol } from '../types/stock'
+import { displayCurrency, regionOf, type Quote, type Symbol } from '../types/stock'
 
 interface Props {
   symbols: readonly Symbol[]
@@ -46,6 +46,7 @@ interface RowProps {
 
 function Row({ sym, quote, error, selected, onSelect, onRemove, convention }: RowProps) {
   const tone = quote ? toneClass(palette(convention, regionOf(sym)), quote.change) : 'text-slate-400'
+  const cur = quote ? displayCurrency(sym, quote.currency) : ''
   return (
     <li className={`group relative flex items-center ${selected ? 'bg-slate-800/70' : 'hover:bg-slate-900'}`}>
       <button
@@ -72,9 +73,9 @@ function Row({ sym, quote, error, selected, onSelect, onRemove, convention }: Ro
         <div className="text-right tabular-nums">
           {quote ? (
             <>
-              <div className="text-sm">{formatPrice(quote.price, quote.currency)}</div>
+              <div className="text-sm">{formatPrice(quote.price, cur)}</div>
               <div className={`text-xs ${tone}`}>
-                {formatChange(quote.change, quote.currency)} ({formatPercent(quote.changePercent)})
+                {formatChange(quote.change, cur)} ({formatPercent(quote.changePercent)})
               </div>
             </>
           ) : error ? (

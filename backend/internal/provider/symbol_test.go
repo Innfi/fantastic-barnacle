@@ -16,6 +16,10 @@ func TestParseSymbol(t *testing.T) {
 		"005930.ks": {"005930", MarketKS},
 		"123450.KQ": {"123450", MarketKQ},
 		"0126Z0.KS": {"0126Z0", MarketKS}, // alphanumeric KRX code
+		"^GSPC":     {"^GSPC", MarketIX},
+		"^vix":      {"^VIX", MarketIX},
+		"^KS11":     {"^KS11", MarketIX},
+		" ^kq11 ":   {"^KQ11", MarketIX},
 	}
 	for in, want := range valid {
 		got, err := ParseSymbol(in)
@@ -26,7 +30,8 @@ func TestParseSymbol(t *testing.T) {
 
 	invalid := []string{
 		"", "005930", "05930.KS", "0059300.KS", "ABC.KS", "TOOLONG", "AAPL.US",
-		"BRK.B", "^GSPC", "AA PL", "12AB", "005930.KX",
+		"BRK.B", "AA PL", "12AB", "005930.KX",
+		"^N225", "^SPX", "^", "^GSPC.KS",
 	}
 	for _, in := range invalid {
 		if got, err := ParseSymbol(in); !errors.Is(err, ErrInvalidSymbol) {
@@ -36,7 +41,7 @@ func TestParseSymbol(t *testing.T) {
 }
 
 func TestSymbolRoundTrip(t *testing.T) {
-	for _, s := range []string{"AAPL", "BRK-B", "005930.KS", "123450.KQ"} {
+	for _, s := range []string{"AAPL", "BRK-B", "005930.KS", "123450.KQ", "^GSPC", "^KS11"} {
 		sym := MustParseSymbol(s)
 		if sym.String() != s {
 			t.Errorf("String() = %q, want %q", sym.String(), s)
@@ -52,6 +57,14 @@ func TestSymbolRoundTrip(t *testing.T) {
 func TestRegion(t *testing.T) {
 	if MarketUS.Region() != RegionUS || MarketKS.Region() != RegionKR || MarketKQ.Region() != RegionKR {
 		t.Fatal("wrong region mapping")
+	}
+	for s, want := range map[string]Region{"AAPL": RegionUS, "005930.KS": RegionKR, "^GSPC": RegionUS, "^VIX": RegionUS, "^KS11": RegionKR, "^KQ11": RegionKR} {
+		if got := MustParseSymbol(s).Region(); got != want {
+			t.Errorf("%s.Region() = %s, want %s", s, got, want)
+		}
+	}
+	if !MustParseSymbol("^VIX").IsIndex() || MustParseSymbol("SPY").IsIndex() {
+		t.Error("IsIndex wrong")
 	}
 }
 

@@ -125,7 +125,7 @@ func (h *Handlers) pushQuotes(ctx context.Context, sw *sseWriter, syms []provide
 func regionsOf(syms []provider.Symbol) map[provider.Region]bool {
 	out := map[provider.Region]bool{}
 	for _, s := range syms {
-		out[s.Market.Region()] = true
+		out[s.Region()] = true
 	}
 	return out
 }

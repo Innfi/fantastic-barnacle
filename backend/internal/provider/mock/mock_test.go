@@ -17,6 +17,10 @@ func TestContract(t *testing.T) {
 			provider.MustParseSymbol("AAPL"),
 			provider.MustParseSymbol("005930.KS"),
 			provider.MustParseSymbol("999990.KQ"),
+			provider.MustParseSymbol("^GSPC"),
+			provider.MustParseSymbol("^VIX"),
+			provider.MustParseSymbol("^KS11"),
+			provider.MustParseSymbol("^KQ11"),
 		},
 		Unknown:      provider.MustParseSymbol("ZZZZ"),
 		SearchQuery:  "samsung",
@@ -71,6 +75,17 @@ func TestKRWHasNoDecimals(t *testing.T) {
 	q, _ := NewWithClock(func() time.Time { return fixedNow }).Quote(context.Background(), provider.MustParseSymbol("000660.KS"))
 	if q.Price != float64(int64(q.Price)) || q.Currency != "KRW" {
 		t.Fatalf("KRW quote = %v %s", q.Price, q.Currency)
+	}
+}
+
+func TestIndexQuotes(t *testing.T) {
+	q, _ := NewWithClock(func() time.Time { return fixedNow }).Quote(context.Background(), provider.MustParseSymbol("^KS11"))
+	if q.Currency != "KRW" || q.Volume <= 0 {
+		t.Fatalf("^KS11 quote = %+v", q)
+	}
+	v, _ := NewWithClock(func() time.Time { return fixedNow }).Quote(context.Background(), provider.MustParseSymbol("^VIX"))
+	if v.Volume != 0 || v.Currency != "USD" {
+		t.Fatalf("^VIX quote = %+v", v)
 	}
 }
 

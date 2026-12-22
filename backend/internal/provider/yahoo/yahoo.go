@@ -1,10 +1,12 @@
 // Package yahoo is a keyless data source backed by Yahoo Finance's unofficial
-// chart (v8) and search (v1) endpoints. Covers US, KOSPI and KOSDAQ.
+// chart (v8) and search (v1) endpoints. Covers US, KOSPI and KOSDAQ listings
+// plus the indices in provider.SupportedIndices.
 //
 // Quirks handled here (verified against live responses, see testdata/):
 //   - A wrong market suffix (e.g. "005930.KQ" for a KOSPI stock) returns 200
 //     with a junk MUTUALFUND record and no candles, not 404. Results whose
-//     instrumentType isn't EQUITY/ETF are therefore treated as not found.
+//     instrumentType doesn't fit the symbol (EQUITY/ETF, or INDEX for an
+//     index) are therefore treated as not found.
 //   - meta.chartPreviousClose is the close before the requested range starts,
 //     not yesterday's close. Prev close comes from meta.previousClose (present
 //     for range=1d) or is derived from regularMarketChangePercent.
@@ -68,7 +70,7 @@ func (s *Source) Name() string { return name }
 
 func (s *Source) Capabilities() provider.Capabilities {
 	return provider.Capabilities{
-		Markets:   []provider.Market{provider.MarketUS, provider.MarketKS, provider.MarketKQ},
+		Markets:   []provider.Market{provider.MarketUS, provider.MarketKS, provider.MarketKQ, provider.MarketIX},
 		Intervals: provider.AllIntervals,
 		Search:    true,
 	}
@@ -145,14 +147,13 @@ func (s *Source) Search(ctx context.Context, query string) ([]provider.SearchRes
 	code := strings.ToUpper(q)
 	out := []provider.SearchResult{}
 	for _, item := range resp.Quotes {
-		if item.QuoteType != "EQUITY" && item.QuoteType != "ETF" {
+		// ParseSymbol drops foreign listings (AAPL.TO, SMSN.IL) and indices
+		// outside the supported list (^KS200, KOSPI.KS).
+		sym, err := provider.ParseSymbol(item.Symbol)
+		if err != nil || !typeMatches(sym, item.QuoteType) {
 			continue
 		}
-		sym, err := provider.ParseSymbol(item.Symbol) // drops foreign listings like AAPL.TO, SMSN.IL
-		if err != nil {
-			continue
-		}
-		if bare && (sym.Market.Region() != provider.RegionKR || sym.Code != code) {
+		if bare && (sym.Region() != provider.RegionKR || sym.Code != code) {
 			continue
 		}
 		out = append(out, provider.SearchResult{
@@ -207,8 +208,7 @@ func (s *Source) chart(ctx context.Context, sym provider.Symbol, rng provider.Ra
 		return chartResult{}, fmt.Errorf("%w: %s", provider.ErrNotFound, sym)
 	}
 	r := resp.Chart.Result[0]
-	if !strings.EqualFold(r.Meta.Symbol, sym.String()) ||
-		(r.Meta.InstrumentType != "EQUITY" && r.Meta.InstrumentType != "ETF") {
+	if !strings.EqualFold(r.Meta.Symbol, sym.String()) || !typeMatches(sym, r.Meta.InstrumentType) {
 		return chartResult{}, fmt.Errorf("%w: %s (yahoo returned %s %s)", provider.ErrNotFound, sym, r.Meta.Symbol, r.Meta.InstrumentType)
 	}
 	if r.Meta.RegularMarketPrice <= 0 {
@@ -359,11 +359,21 @@ func at(xs []*float64, i int) *float64 {
 	return nil
 }
 
+// typeMatches reports whether Yahoo's quote/instrument type fits the symbol:
+// indices must be INDEX, everything else a stock or ETF.
+func typeMatches(sym provider.Symbol, typ string) bool {
+	if sym.IsIndex() {
+		return typ == "INDEX"
+	}
+	return typ == "EQUITY" || typ == "ETF"
+}
+
 var exchanges = map[string]string{
 	"NMS": "NASDAQ", "NGM": "NASDAQ", "NCM": "NASDAQ", "NAS": "NASDAQ",
 	"NYQ": "NYSE", "ASE": "NYSE American", "PCX": "NYSE Arca", "BTS": "Cboe BZX",
 	"PNK": "OTC", "OQB": "OTC", "OQX": "OTC",
 	"KSC": "KOSPI", "KOE": "KOSDAQ",
+	"SNP": "S&P", "CXI": "Cboe", // index publishers
 }
 
 func exchangeName(code, fallback string) string {
