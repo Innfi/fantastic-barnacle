@@ -10,6 +10,7 @@ Personal dashboard for **US** (NYSE/NASDAQ) and **Korean** (KOSPI/KOSDAQ) stocks
 - **Watchlist**: add by ticker (`AAPL`), English name (`apple`) or 6-digit Korean code (`005930`, which resolves to `.KS`/`.KQ`). Saved in the browser. See [Symbols](#symbols).
 - **Live quotes**: pushed over Server-Sent Events every 60s while a market you watch is open. No polling when markets are closed or the tab is hidden.
 - **Charts**: candlesticks plus volume for 1D / 5D / 1M / 6M / 1Y / 5Y, with the axis in exchange time (ET / KST).
+- **Grid view**: every watchlist symbol as its own chart, two per row, sharing one range. Switch with Detail / Grid in the header; click a chart's title to open it in Detail. Charts load when scrolled into view.
 - **Stats**: open, previous close, day range, volume, 52-week range.
 - **Market status**: US and KRX open/closed badges with countdowns; holidays and early closes included.
 - **Colours**: by market (US green-up, KR red-up/blue-down), or one convention for everything.

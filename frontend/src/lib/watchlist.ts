@@ -1,12 +1,14 @@
 // Watchlist persistence (localStorage) and list operations. Pure functions;
 // the React hook lives in hooks/useWatchlist.ts.
-import type { Symbol } from '../types/stock'
+import { INDICES, type Symbol } from '../types/stock'
 import { parseSymbol } from './symbol'
 
 /** Backend cap per stream subscription (api.MaxSymbols). */
 export const MAX_SYMBOLS = 25
-export const SEED: readonly Symbol[] = ['AAPL', 'MSFT', '005930.KS', '000660.KS']
+export const SEED: readonly Symbol[] = [...Object.keys(INDICES), 'AAPL', 'MSFT', '005930.KS', '000660.KS']
 export const STORAGE_KEY = 'stockdash.watchlist'
+/** Set once indices were added to a list saved before they were seeded. */
+export const INDICES_KEY = 'stockdash.indicesAdded'
 
 type Reader = Pick<Storage, 'getItem'>
 type Writer = Pick<Storage, 'setItem'>
@@ -21,6 +23,25 @@ export function loadWatchlist(storage: Reader | undefined): Symbol[] {
   } catch {
     return [...SEED]
   }
+}
+
+/**
+ * One-time upgrade for lists saved before indices were seeded: puts the
+ * missing indices at the front (as room allows) and records that it ran, so
+ * an index the user removes later stays removed. A first visit already gets
+ * them from the seed.
+ */
+export function addIndicesOnce(storage: (Reader & Writer) | undefined, list: readonly Symbol[]): Symbol[] {
+  try {
+    if (!storage || storage.getItem(INDICES_KEY) != null) return list as Symbol[]
+    storage.setItem(INDICES_KEY, '1')
+  } catch {
+    return list as Symbol[]
+  }
+  const missing = Object.keys(INDICES).filter((s) => !list.includes(s))
+  const room = Math.max(0, MAX_SYMBOLS - list.length)
+  if (missing.length === 0 || room === 0) return list as Symbol[]
+  return [...missing.slice(0, room), ...list]
 }
 
 export function saveWatchlist(storage: Writer | undefined, list: readonly Symbol[]): void {

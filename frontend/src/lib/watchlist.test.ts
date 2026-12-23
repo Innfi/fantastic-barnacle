@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addSymbol, loadWatchlist, MAX_SYMBOLS, removeSymbol, saveWatchlist, SEED, STORAGE_KEY } from './watchlist'
+import { addIndicesOnce, addSymbol, INDICES_KEY, loadWatchlist, MAX_SYMBOLS, removeSymbol, saveWatchlist, SEED, STORAGE_KEY } from './watchlist'
 
 function memoryStorage(initial?: string) {
   const data = new Map<string, string>()
@@ -45,6 +45,29 @@ describe('watchlist storage', () => {
     }
     expect(loadWatchlist(throwing)).toEqual(SEED)
     expect(() => saveWatchlist(throwing, ['AAPL'])).not.toThrow()
+  })
+})
+
+describe('addIndicesOnce', () => {
+  it('seed starts with the indices', () => {
+    expect(SEED.slice(0, 4)).toEqual(['^GSPC', '^VIX', '^KS11', '^KQ11'])
+  })
+
+  it('prepends missing indices once', () => {
+    const s = memoryStorage()
+    const list = addIndicesOnce(s, ['AAPL', '^VIX'])
+    expect(list).toEqual(['^GSPC', '^KS11', '^KQ11', 'AAPL', '^VIX'])
+    expect(s.data.get(INDICES_KEY)).toBe('1')
+    expect(addIndicesOnce(s, ['AAPL'])).toEqual(['AAPL'])
+  })
+
+  it('only fills free room', () => {
+    const full = Array.from({ length: MAX_SYMBOLS - 1 }, (_, i) => `${String(i).padStart(6, '0')}.KS`)
+    expect(addIndicesOnce(memoryStorage(), full)).toEqual(['^GSPC', ...full])
+  })
+
+  it('no-ops without storage', () => {
+    expect(addIndicesOnce(undefined, ['AAPL'])).toEqual(['AAPL'])
   })
 })
 

@@ -29,6 +29,8 @@ interface Props {
   loading: boolean
   error: string | null
   colors: Palette
+  /** Grid tile: no volume pane, close-only legend, no minimum height. */
+  compact?: boolean
 }
 
 interface Api {
@@ -38,7 +40,7 @@ interface Api {
 }
 
 /** Candlesticks with a volume pane below and an OHLCV legend for the hovered (or last) bar. */
-export function PriceChart({ candles, currency, tz, intraday, viewKey, loading, error, colors }: Props) {
+export function PriceChart({ candles, currency, tz, intraday, viewKey, loading, error, colors, compact = false }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const api = useRef<Api | null>(null)
   const fittedKey = useRef<string | null>(null)
@@ -110,7 +112,7 @@ export function PriceChart({ candles, currency, tz, intraday, viewKey, loading, 
   }, [colors])
 
   // Some series carry no volume at all (VIX): hide the empty pane.
-  const hasVolume = candles.some((c) => c.volume > 0)
+  const hasVolume = !compact && candles.some((c) => c.volume > 0)
 
   useEffect(() => {
     api.current?.chart.panes()[1]?.setVisible(hasVolume)
@@ -144,13 +146,17 @@ export function PriceChart({ candles, currency, tz, intraday, viewKey, loading, 
       : null
 
   return (
-    <div className="relative h-full min-h-96">
+    <div className={`relative h-full ${compact ? '' : 'min-h-96'}`}>
       {legend && (
         <div className="pointer-events-none absolute top-1 left-2 z-10 flex flex-wrap gap-x-3 text-xs tabular-nums text-slate-400">
           <span className="text-slate-300">{legend.label}</span>
-          <span>O {formatAmount(legend.c.open, currency)}</span>
-          <span>H {formatAmount(legend.c.high, currency)}</span>
-          <span>L {formatAmount(legend.c.low, currency)}</span>
+          {!compact && (
+            <>
+              <span>O {formatAmount(legend.c.open, currency)}</span>
+              <span>H {formatAmount(legend.c.high, currency)}</span>
+              <span>L {formatAmount(legend.c.low, currency)}</span>
+            </>
+          )}
           <span className={legend.c.close >= legend.c.open ? colors.upText : colors.downText}>
             C {formatAmount(legend.c.close, currency)} ({formatPercent(legend.pct)})
           </span>

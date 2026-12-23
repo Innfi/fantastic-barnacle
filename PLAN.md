@@ -349,6 +349,8 @@ frontend/src/
     TickerSearch.tsx          # search + add; accepts bare KR codes
     PriceChart.tsx            # lightweight-charts candlestick + volume histogram
     RangeToggle.tsx           # 1D | 5D | 1M | 6M | 1Y | 5Y
+    ViewToggle.tsx            # Detail | Grid
+    ChartTile.tsx             # grid tile: quote header + compact PriceChart
     StatTiles.tsx             # open, high, low, prev close, volume, 52w range
     MarketStatus.tsx          # US / KRX open-closed badges
     StreamStatus.tsx          # live / reconnecting / paused / disconnected + last update
@@ -380,8 +382,8 @@ frontend/src/
 
 ### UX details
 
-- **Layout**: watchlist (left) · chart + stat tiles (right); stacks on mobile.
-- **Watchlist persistence**: `localStorage`; seed with e.g. `AAPL`, `MSFT`, `005930.KS`, `000660.KS`.
+- **Layout**: watchlist (left) · chart + stat tiles (right); stacks on mobile. Grid view (`stockdash.view`): one compact chart tile per watchlist symbol, 2 columns from `lg`, shared range; tiles fetch once scrolled into view and follow the stream only while on screen.
+- **Watchlist persistence**: `localStorage`; seed with `^GSPC`, `^VIX`, `^KS11`, `^KQ11`, `AAPL`, `MSFT`, `005930.KS`, `000660.KS`. Lists saved before indices existed get the missing ones prepended once (`stockdash.indicesAdded` flag).
 - **Currency formatting**: `Intl.NumberFormat` — USD with 2 decimals, KRW with 0 decimals.
 - **Up/down colors**: setting toggle — US convention (green up / red down) vs Korean convention (red up / blue down). Default per market or global preference.
 - **Timezones**: show market-local time (US: `America/New_York`, KR: `Asia/Seoul`); chart x-axis in market-local time.

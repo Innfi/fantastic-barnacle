@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { addSymbol, loadWatchlist, MAX_SYMBOLS, removeSymbol, saveWatchlist, STORAGE_KEY } from '../lib/watchlist'
+import { addIndicesOnce, addSymbol, loadWatchlist, MAX_SYMBOLS, removeSymbol, saveWatchlist, STORAGE_KEY } from '../lib/watchlist'
 import type { Symbol } from '../types/stock'
 
 function storage(): Storage | undefined {
@@ -12,7 +12,7 @@ function storage(): Storage | undefined {
 
 /** Watchlist persisted in localStorage and kept in sync across tabs. */
 export function useWatchlist() {
-  const [symbols, setSymbols] = useState<Symbol[]>(() => loadWatchlist(storage()))
+  const [symbols, setSymbols] = useState<Symbol[]>(() => addIndicesOnce(storage(), loadWatchlist(storage())))
 
   useEffect(() => saveWatchlist(storage(), symbols), [symbols])
 
