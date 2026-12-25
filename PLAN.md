@@ -334,6 +334,8 @@ frontend/src/
   lib/
     quoteStream.ts            # stream reducer + EventSource wiring (React-free, tested with a fake EventSource)
     watchlist.ts              # localStorage load/save, add/remove, sanitize
+    presets.ts                # built-in + saved watchlist snapshots
+    storage.ts                # localStorage, or undefined when blocked
     symbol.ts                 # client mirror of backend ParseSymbol
     format.ts                 # price / change / percent / clock formatting
     chartTime.ts              # shift unix times to exchange-local wall clock for the chart
@@ -343,10 +345,12 @@ frontend/src/
     time.ts                   # exchange-local time (ET / KST), countdowns
   hooks/useQuoteStream.ts     # React wrapper: debounce, tab visibility
   hooks/useWatchlist.ts       # persisted list, cross-tab sync
+  hooks/usePresets.ts         # saved presets, cross-tab sync
   hooks/useHistory.ts
   components/
     Watchlist.tsx             # rows: symbol, name, price, change, % change
     TickerSearch.tsx          # search + add; accepts bare KR codes
+    PresetMenu.tsx            # apply / save / delete presets
     PriceChart.tsx            # lightweight-charts candlestick + volume histogram
     RangeToggle.tsx           # 1D | 5D | 1M | 6M | 1Y | 5Y
     ViewToggle.tsx            # Detail | Grid
@@ -384,6 +388,7 @@ frontend/src/
 
 - **Layout**: watchlist (left) · chart + stat tiles (right); stacks on mobile. Grid view (`stockdash.view`): one compact chart tile per watchlist symbol, 2 columns from `lg`, shared range; tiles fetch once scrolled into view and follow the stream only while on screen.
 - **Watchlist persistence**: `localStorage`; seed with `^GSPC`, `^VIX`, `^KS11`, `^KQ11`, `AAPL`, `MSFT`, `005930.KS`, `000660.KS`. Lists saved before indices existed get the missing ones prepended once (`stockdash.indicesAdded` flag).
+- **Presets** (`stockdash.presets`): named snapshots; applying one replaces the watchlist, with a confirmation if the current list matches no preset. Built-ins are read-only and their names reserved.
 - **Currency formatting**: `Intl.NumberFormat` — USD with 2 decimals, KRW with 0 decimals.
 - **Up/down colors**: setting toggle — US convention (green up / red down) vs Korean convention (red up / blue down). Default per market or global preference.
 - **Timezones**: show market-local time (US: `America/New_York`, KR: `Asia/Seoul`); chart x-axis in market-local time.

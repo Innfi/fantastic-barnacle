@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { ChartTile } from './components/ChartTile'
 import { ColorSetting } from './components/ColorSetting'
 import { MarketStatus } from './components/MarketStatus'
+import { PresetMenu } from './components/PresetMenu'
 import { PriceChart } from './components/PriceChart'
 import { RangeToggle } from './components/RangeToggle'
 import { StatTiles } from './components/StatTiles'
@@ -28,7 +29,7 @@ const isView = (v: unknown): v is View => v === 'detail' || v === 'grid'
 const STATS_REFRESH_SECONDS = 1800
 
 export default function App() {
-  const { symbols, add, remove, full } = useWatchlist()
+  const { symbols, add, remove, replace, full } = useWatchlist()
   const stream = useQuoteStream(symbols)
   const [picked, setPicked] = useState<string | null>(null)
   // Fall back to the first symbol when nothing is picked or it was removed.
@@ -91,8 +92,11 @@ export default function App() {
       {grid ? (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="w-full sm:w-80">
-              <TickerSearch onAdd={add} has={(sym) => symbols.includes(sym)} full={full} />
+            <div className="flex w-full gap-2 sm:w-96">
+              <div className="min-w-0 flex-1">
+                <TickerSearch onAdd={add} has={(sym) => symbols.includes(sym)} full={full} />
+              </div>
+              <PresetMenu symbols={symbols} onApply={replace} />
             </div>
             <RangeToggle value={rangeLabel} onChange={setRangeLabel} />
           </div>
@@ -123,14 +127,19 @@ export default function App() {
       ) : (
         <div className="grid flex-1 gap-4 md:grid-cols-[22rem_1fr]">
           <aside className="flex flex-col gap-2">
-            <TickerSearch
-              onAdd={(sym) => {
-                add(sym)
-                setPicked(sym)
-              }}
-              has={(sym) => symbols.includes(sym)}
-              full={full}
-            />
+            <div className="flex gap-2">
+              <div className="min-w-0 flex-1">
+                <TickerSearch
+                  onAdd={(sym) => {
+                    add(sym)
+                    setPicked(sym)
+                  }}
+                  has={(sym) => symbols.includes(sym)}
+                  full={full}
+                />
+              </div>
+              <PresetMenu symbols={symbols} onApply={replace} />
+            </div>
             <div className="rounded-md border border-slate-800">
               <Watchlist
                 symbols={symbols}
