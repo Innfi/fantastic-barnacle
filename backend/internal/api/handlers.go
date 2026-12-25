@@ -29,6 +29,10 @@ type Handlers struct {
 
 	// Stream timing; defaults from DefaultStreamConfig. Set before serving.
 	Stream StreamConfig
+
+	// streams ends when CloseStreams is called; every open stream follows it.
+	streams      context.Context
+	closeStreams context.CancelFunc
 }
 
 // NewHandlers builds handlers. now may be nil (time.Now).
@@ -36,8 +40,17 @@ func NewHandlers(p provider.Provider, now func() time.Time) *Handlers {
 	if now == nil {
 		now = time.Now
 	}
-	return &Handlers{p: p, now: now, marketAt: market.Snapshot, Stream: DefaultStreamConfig()}
+	streams, closeStreams := context.WithCancel(context.Background())
+	return &Handlers{
+		p: p, now: now, marketAt: market.Snapshot, Stream: DefaultStreamConfig(),
+		streams: streams, closeStreams: closeStreams,
+	}
 }
+
+// CloseStreams ends all open and future /api/stream responses. Register it
+// with http.Server.RegisterOnShutdown: Shutdown waits for active requests but
+// doesn't cancel them, and a stream never finishes by itself.
+func (h *Handlers) CloseStreams() { h.closeStreams() }
 
 // QuotesResponse is the body of GET /api/quotes (and the SSE "quotes" event).
 type QuotesResponse struct {

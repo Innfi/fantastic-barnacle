@@ -41,7 +41,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	p := cached.New(source, cached.DefaultTTLs(), nil)
+	p := cached.New(source, cached.DefaultTTLs().ForStreamInterval(cfg.StreamInterval), nil)
 	handlers := api.NewHandlers(p, nil)
 	handlers.Stream.QuoteInterval = cfg.StreamInterval
 
@@ -53,6 +53,8 @@ func run() error {
 		WriteTimeout:      30 * time.Second, // SSE handler clears this per response
 		IdleTimeout:       120 * time.Second,
 	}
+
+	srv.RegisterOnShutdown(handlers.CloseStreams)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

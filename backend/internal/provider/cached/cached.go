@@ -36,6 +36,15 @@ func DefaultTTLs() TTLs {
 	}
 }
 
+// ForStreamInterval shortens the quote TTL where needed so that quotes have
+// expired by the next stream tick. It never lengthens it. The margin covers
+// the time a fetch takes, since the TTL starts when the fetch ends.
+func (t TTLs) ForStreamInterval(interval time.Duration) TTLs {
+	margin := min(5*time.Second, interval/2)
+	t.Quote = min(t.Quote, interval-margin)
+	return t
+}
+
 // Provider wraps a source. It is safe for concurrent use.
 type Provider struct {
 	next    provider.Provider

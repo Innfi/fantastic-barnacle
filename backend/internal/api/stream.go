@@ -57,7 +57,9 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request) {
 	hdr.Set("X-Accel-Buffering", "no") // disable buffering if ever behind a proxy
 	w.WriteHeader(http.StatusOK)
 
-	ctx := r.Context()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	defer context.AfterFunc(h.streams, cancel)() // server shutting down
 	sw := &sseWriter{w: w, rc: rc}
 	cfg := h.Stream
 	regions := regionsOf(syms)

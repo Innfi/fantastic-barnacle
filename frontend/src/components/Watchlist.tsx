@@ -1,6 +1,7 @@
 import { palette, toneClass, type Convention } from '../lib/colors'
 import { formatChange, formatPercent, formatPrice } from '../lib/format'
 import { displayCurrency, regionOf, type Quote, type Symbol } from '../types/stock'
+import { StaleDot } from './StaleDot'
 
 interface Props {
   symbols: readonly Symbol[]
@@ -58,13 +59,7 @@ function Row({ sym, quote, error, selected, onSelect, onRemove, convention }: Ro
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 font-mono text-sm font-medium">
             {sym}
-            {quote?.stale && (
-              <span
-                title="Data source unavailable; showing the last cached quote"
-                className="inline-block size-1.5 rounded-full bg-amber-400"
-                aria-label="stale"
-              />
-            )}
+            {quote?.stale && <StaleDot />}
           </div>
           <div className="truncate text-xs text-slate-400">
             {error ? <span className="text-rose-400">{error}</span> : (quote?.name ?? ' ')}

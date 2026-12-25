@@ -284,3 +284,26 @@ func TestRegionsOfIndices(t *testing.T) {
 		t.Errorf("^KQ11 counted as US: %v", got)
 	}
 }
+
+func TestShutdownEndsStreams(t *testing.T) {
+	h := NewHandlers(mock.NewWithClock(func() time.Time { return testNow }), nil)
+	srv := httptest.NewUnstartedServer(NewRouter(h, http.NotFoundHandler()))
+	srv.Config.RegisterOnShutdown(h.CloseStreams)
+	srv.Start()
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/api/stream?symbols=AAPL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if _, err := bufio.NewReader(resp.Body).ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := srv.Config.Shutdown(ctx); err != nil {
+		t.Fatalf("shutdown with an open stream: %v", err)
+	}
+}

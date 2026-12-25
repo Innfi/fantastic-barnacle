@@ -63,7 +63,7 @@ Settings are read from environment variables:
 | `ADDR` | `127.0.0.1` | Local only. There is no authentication, so think twice before using `0.0.0.0`. |
 | `PROVIDER` | `yahoo` | `yahoo` or `mock` (offline fake data) |
 | `HTTP_TIMEOUT` | `10s` | per upstream request |
-| `STREAM_INTERVAL` | `60s` | quote push interval, minimum `5s` |
+| `STREAM_INTERVAL` | `60s` | quote push interval, minimum `5s`. Below `60s`, quotes are also cached for less time, so Yahoo is called more often |
 
 ```powershell
 $env:PORT = '9000'; .\bin\stockdash.exe

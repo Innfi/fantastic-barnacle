@@ -298,3 +298,20 @@ func TestQuoteFillsIntradaySeries(t *testing.T) {
 		t.Fatalf("both=%d history=%d; want 1D chart served from the quote's call", s.both.Load(), s.history.Load())
 	}
 }
+
+func TestTTLsForStreamInterval(t *testing.T) {
+	for interval, want := range map[time.Duration]time.Duration{
+		5 * time.Second:  2500 * time.Millisecond,
+		30 * time.Second: 25 * time.Second,
+		60 * time.Second: 55 * time.Second,
+		5 * time.Minute:  55 * time.Second, // never longer than the default
+	} {
+		got := DefaultTTLs().ForStreamInterval(interval)
+		if got.Quote != want {
+			t.Errorf("interval %s: quote TTL = %s, want %s", interval, got.Quote, want)
+		}
+		if got.HistoryDaily != DefaultTTLs().HistoryDaily {
+			t.Errorf("interval %s: changed other TTLs", interval)
+		}
+	}
+}

@@ -212,7 +212,7 @@ if cfg.FallbackProvider != "" {
 }
 source, err := registry.New(provider.Config{Name: cfg.Provider, Timeout: cfg.HTTPTimeout}, hc)
 // ...
-p := cached.New(source, cached.DefaultTTLs(), nil) // outermost: cache wraps everything
+p := cached.New(source, cached.DefaultTTLs().ForStreamInterval(cfg.StreamInterval), nil) // outermost: cache wraps everything
 handlers := api.NewHandlers(p, nil)
 ```
 
@@ -295,7 +295,7 @@ data: {"US":{"open":false,"nextOpen":1765204200},"KR":{"open":true,"nextClose":1
 
 | Data | TTL |
 |---|---|
-| Quotes | 55s (just under the 60s stream tick, so each tick gets fresh data) |
+| Quotes | 55s (just under the 60s stream tick, so each tick gets fresh data); shorter when `STREAM_INTERVAL` is below 60s |
 | Not-found symbols (negative cache) | 10m |
 | History (intraday) | 2m |
 | History (daily+) | 30m |

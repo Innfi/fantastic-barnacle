@@ -7,6 +7,7 @@ import { palette, toneClass, type Convention } from '../lib/colors'
 import { formatChange, formatPercent, formatPrice } from '../lib/format'
 import { displayCurrency, isIndex, regionOf, type Interval, type Quote, type Range, type Symbol } from '../types/stock'
 import { PriceChart } from './PriceChart'
+import { StaleDot } from './StaleDot'
 
 interface Props {
   symbol: Symbol
@@ -61,6 +62,7 @@ export function ChartTile({ symbol, quote, error, range, interval, asOf, convent
               {isIndex(symbol) && (
                 <span className="rounded bg-slate-800 px-1 font-sans text-[10px] font-normal text-slate-400">index</span>
               )}
+              {quote?.stale && <StaleDot />}
             </span>
             <span className="block truncate text-xs text-slate-400">
               {error ? <span className="text-rose-400">{error}</span> : (quote?.name ?? ' ')}
