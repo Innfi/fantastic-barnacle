@@ -81,82 +81,46 @@ func (p *Provider) Name() string                        { return p.next.Name() }
 func (p *Provider) Capabilities() provider.Capabilities { return p.next.Capabilities() }
 
 func (p *Provider) Quote(ctx context.Context, sym provider.Symbol) (provider.Quote, error) {
-	if err := ctx.Err(); err != nil {
+	if err := p.precheck(ctx, sym); err != nil {
 		return provider.Quote{}, err
 	}
-	if err, fresh, ok := p.missing.Get(sym); ok && fresh {
-		return provider.Quote{}, err
-	}
-	if q, fresh, _ := p.quotes.Get(sym); fresh {
-		return q, nil
-	}
-
-	v, err := p.do(ctx, "q:"+sym.String(), func(ctx context.Context) (any, error) {
-		var q provider.Quote
-		var err error
-		if p.both != nil {
-			var s provider.Series
-			q, s, err = p.both.QuoteAndSeries(ctx, sym)
-			if err == nil {
-				p.series.Set(seriesKey{sym, provider.Range1D, provider.Interval5m}, s, p.ttl.HistoryIntraday)
-			}
-		} else {
-			q, err = p.next.Quote(ctx, sym)
-		}
-		if err != nil {
+	q, stale, err := lookup(ctx, &p.sf, p.quotes, sym, "q:"+sym.String(), p.ttl.Quote, func(ctx context.Context) (provider.Quote, error) {
+		if p.both == nil {
+			q, err := p.next.Quote(ctx, sym)
 			p.rememberMissing(sym, err)
-			return nil, err
+			return q, err
 		}
-		p.quotes.Set(sym, q, p.ttl.Quote)
-		return q, nil
+		q, s, err := p.both.QuoteAndSeries(ctx, sym)
+		p.rememberMissing(sym, err)
+		if err == nil {
+			p.series.Set(seriesKey{sym, provider.Range1D, provider.Interval5m}, s, p.ttl.HistoryIntraday)
+		}
+		return q, err
 	})
-	if err != nil {
-		if q, _, ok := p.quotes.Get(sym); ok && provider.Retryable(err) {
-			q.Stale = true
-			return q, nil
-		}
-		return provider.Quote{}, err
-	}
-	return v.(provider.Quote), nil
+	q.Stale = q.Stale || stale
+	return q, err
 }
 
 func (p *Provider) History(ctx context.Context, sym provider.Symbol, rng provider.Range, iv provider.Interval) (provider.Series, error) {
-	if err := ctx.Err(); err != nil {
-		return provider.Series{}, err
-	}
 	iv, err := provider.ValidateRange(rng, iv) // normalize "" → default so cache keys match
 	if err != nil {
 		return provider.Series{}, err
 	}
-	if err, fresh, ok := p.missing.Get(sym); ok && fresh {
+	if err := p.precheck(ctx, sym); err != nil {
 		return provider.Series{}, err
 	}
-	key := seriesKey{sym, rng, iv}
-	if s, fresh, _ := p.series.Get(key); fresh {
-		return s, nil
-	}
-
 	ttl := p.ttl.HistoryDaily
 	if iv.Intraday() {
 		ttl = p.ttl.HistoryIntraday
 	}
-	v, err := p.do(ctx, "h:"+sym.String()+":"+string(rng)+":"+string(iv), func(ctx context.Context) (any, error) {
+	sfKey := "h:" + sym.String() + ":" + string(rng) + ":" + string(iv)
+	s, stale, err := lookup(ctx, &p.sf, p.series, seriesKey{sym, rng, iv}, sfKey, ttl, func(ctx context.Context) (provider.Series, error) {
 		s, err := p.next.History(ctx, sym, rng, iv)
-		if err != nil {
-			p.rememberMissing(sym, err)
-			return nil, err
-		}
-		p.series.Set(key, s, ttl)
-		return s, nil
+		p.rememberMissing(sym, err)
+		return s, err
 	})
-	if err != nil {
-		if s, _, ok := p.series.Get(key); ok && provider.Retryable(err) {
-			s.Stale = true
-			return s, nil
-		}
-		return provider.Series{}, err
-	}
-	return v.(provider.Series), nil
+	s.Stale = s.Stale || stale
+	return s, err
 }
 
 func (p *Provider) Search(ctx context.Context, query string) ([]provider.SearchResult, error) {
@@ -164,41 +128,58 @@ func (p *Provider) Search(ctx context.Context, query string) ([]provider.SearchR
 		return nil, err
 	}
 	key := strings.ToUpper(strings.TrimSpace(query))
-	if rs, fresh, _ := p.search.Get(key); fresh {
-		return rs, nil
+	rs, _, err := lookup(ctx, &p.sf, p.search, key, "s:"+key, p.ttl.Search, func(ctx context.Context) ([]provider.SearchResult, error) {
+		return p.next.Search(ctx, query)
+	})
+	return rs, err
+}
+
+// lookup returns the fresh cached value for key, else fetches and caches it.
+// If the fetch fails with a retryable error, an expired entry is returned with
+// stale set.
+//
+// Concurrent calls for sfKey share one fetch. It is detached from the caller's
+// cancellation so one client leaving doesn't fail the others (sources enforce
+// their own timeouts); the caller still stops waiting when its context ends.
+func lookup[K comparable, V any](
+	ctx context.Context, sf *singleflight.Group, c *cache.TTL[K, V], key K, sfKey string, ttl time.Duration,
+	fetch func(context.Context) (V, error),
+) (v V, stale bool, err error) {
+	if v, fresh, _ := c.Get(key); fresh {
+		return v, false, nil
 	}
-	v, err := p.do(ctx, "s:"+key, func(ctx context.Context) (any, error) {
-		rs, err := p.next.Search(ctx, query)
+	ch := sf.DoChan(sfKey, func() (any, error) {
+		v, err := fetch(context.WithoutCancel(ctx))
 		if err != nil {
 			return nil, err
 		}
-		p.search.Set(key, rs, p.ttl.Search)
-		return rs, nil
+		c.Set(key, v, ttl)
+		return v, nil
 	})
-	if err != nil {
-		if rs, _, ok := p.search.Get(key); ok && provider.Retryable(err) {
-			return rs, nil
-		}
-		return nil, err
-	}
-	return v.([]provider.SearchResult), nil
-}
-
-// do coalesces concurrent calls for key into one upstream call. The upstream
-// call is detached from the caller's cancellation so one client leaving
-// doesn't fail the others (sources enforce their own timeouts); the caller
-// still stops waiting when its context ends.
-func (p *Provider) do(ctx context.Context, key string, fn func(context.Context) (any, error)) (any, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	ch := p.sf.DoChan(key, func() (any, error) { return fn(context.WithoutCancel(ctx)) })
 	select {
 	case r := <-ch:
-		return r.Val, r.Err
+		if r.Err == nil {
+			return r.Val.(V), false, nil
+		}
+		err = r.Err
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		err = ctx.Err()
 	}
+	if old, _, ok := c.Get(key); ok && provider.Retryable(err) {
+		return old, true, nil
+	}
+	return v, false, err
+}
+
+// precheck fails fast when the caller is gone or sym is known not to exist.
+func (p *Provider) precheck(ctx context.Context, sym provider.Symbol) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err, fresh, ok := p.missing.Get(sym); ok && fresh {
+		return err
+	}
+	return nil
 }
 
 func (p *Provider) rememberMissing(sym provider.Symbol, err error) {

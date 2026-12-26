@@ -9,7 +9,6 @@ import (
 type Config struct {
 	Name    string            // registry name: "yahoo", "mock", ...
 	Timeout time.Duration     // per upstream call
-	APIKey  string            // empty for keyless sources
 	Extra   map[string]string // source-specific options
 }
 

@@ -186,7 +186,6 @@ handlers ──► Provider (interface)
 type Config struct {
     Name    string            // "yahoo", "finnhub", "mock"
     Timeout time.Duration
-    APIKey  string            // empty for yahoo
     Extra   map[string]string // source-specific options
 }
 
@@ -235,7 +234,7 @@ handlers := api.NewHandlers(p, nil)
 3. Declare `Capabilities`.
 4. Record fixtures; pass `providertest` contract suite.
 5. Add one line to `registry`.
-6. If it needs a key: load `<SOURCE>_API_KEY` in `config` and pass it as `provider.Config.APIKey` (not wired yet).
+6. If it needs a key: load `<SOURCE>_API_KEY` in `config` and pass it through a new `provider.Config` field.
 7. Set `PROVIDER=<name>`.
 
 ### API
