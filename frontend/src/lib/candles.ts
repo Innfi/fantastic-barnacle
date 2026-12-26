@@ -7,11 +7,16 @@ const INTERVAL_SECONDS: Record<Interval, number> = {
   '1wk': 7 * 86_400,
 }
 
-// Same DST slack as the backend's candle folding (a week can be 167h).
+// For daily and weekly bars. Same DST slack as the backend's candle folding (a week can be 167h).
 const PERIOD_SLACK = 2 * 3600
 
 export function isIntraday(iv: Interval): boolean {
   return INTERVAL_SECONDS[iv] < 86_400
+}
+
+/** Whether the instant falls inside the bar starting at barTime. */
+export function inBar(unixSeconds: number, barTime: number, iv: Interval): boolean {
+  return unixSeconds >= barTime && unixSeconds < barTime + INTERVAL_SECONDS[iv] - PERIOD_SLACK
 }
 
 /**
@@ -23,8 +28,7 @@ export function isIntraday(iv: Interval): boolean {
 export function applyQuote(candles: Candle[], quote: Quote | undefined, iv: Interval): Candle[] {
   const last = candles.at(-1)
   if (!last || !quote || isIntraday(iv) || quote.price <= 0) return candles
-  const t = quote.marketTime
-  if (t < last.time || t >= last.time + INTERVAL_SECONDS[iv] - PERIOD_SLACK) return candles
+  if (!inBar(quote.marketTime, last.time, iv)) return candles
 
   const next: Candle = {
     ...last,

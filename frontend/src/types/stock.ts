@@ -84,6 +84,10 @@ export const RANGES = [
 
 export type RangeLabel = (typeof RANGES)[number]['label']
 
+export function rangeOf(label: RangeLabel): (typeof RANGES)[number] {
+  return RANGES.find((r) => r.label === label)!
+}
+
 /** Supported market indices (mirror of backend provider.SupportedIndices). */
 export const INDICES: Readonly<Record<string, { name: string; region: Region }>> = {
   '^GSPC': { name: 'S&P 500', region: 'US' },

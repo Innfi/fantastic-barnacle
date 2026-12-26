@@ -1,6 +1,7 @@
-import { palette, toneClass, type Convention } from '../lib/colors'
-import { formatChange, formatPercent, formatPrice } from '../lib/format'
-import { displayCurrency, regionOf, type Quote, type Symbol } from '../types/stock'
+import type { Convention } from '../lib/colors'
+import type { Quote, Symbol } from '../types/stock'
+import { QuotePrice } from './QuotePrice'
+import { RemoveButton } from './RemoveButton'
 import { StaleDot } from './StaleDot'
 
 interface Props {
@@ -46,8 +47,6 @@ interface RowProps {
 }
 
 function Row({ sym, quote, error, selected, onSelect, onRemove, convention }: RowProps) {
-  const tone = quote ? toneClass(palette(convention, regionOf(sym)), quote.change) : 'text-slate-400'
-  const cur = quote ? displayCurrency(sym, quote.currency) : ''
   return (
     <li className={`group relative flex items-center ${selected ? 'bg-slate-800/70' : 'hover:bg-slate-900'}`}>
       <button
@@ -65,16 +64,11 @@ function Row({ sym, quote, error, selected, onSelect, onRemove, convention }: Ro
             {error ? <span className="text-rose-400">{error}</span> : (quote?.name ?? ' ')}
           </div>
         </div>
-        <div className="text-right tabular-nums">
+        <div>
           {quote ? (
-            <>
-              <div className="text-sm">{formatPrice(quote.price, cur)}</div>
-              <div className={`text-xs ${tone}`}>
-                {formatChange(quote.change, cur)} ({formatPercent(quote.changePercent)})
-              </div>
-            </>
+            <QuotePrice quote={quote} convention={convention} size="sm" />
           ) : error ? (
-            <div className="text-sm text-slate-500">—</div>
+            <div className="text-right text-sm text-slate-500">—</div>
           ) : (
             <div aria-label="loading" className="space-y-1">
               <div className="ml-auto h-3.5 w-16 animate-pulse rounded bg-slate-800" />
@@ -83,15 +77,9 @@ function Row({ sym, quote, error, selected, onSelect, onRemove, convention }: Ro
           )}
         </div>
       </button>
-      <button
-        type="button"
-        onClick={() => onRemove(sym)}
-        aria-label={`Remove ${sym}`}
-        title={`Remove ${sym}`}
-        className="mr-1 rounded px-2 py-1 text-slate-500 opacity-0 group-hover:opacity-100 hover:text-rose-400 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-      >
-        ×
-      </button>
+      <div className="mr-1">
+        <RemoveButton symbol={sym} onRemove={onRemove} />
+      </div>
     </li>
   )
 }

@@ -345,8 +345,15 @@ frontend/src/
   hooks/useQuoteStream.ts     # React wrapper: debounce, tab visibility
   hooks/useWatchlist.ts       # persisted list, cross-tab sync
   hooks/usePresets.ts         # saved presets, cross-tab sync
+  hooks/useStoredState.ts     # localStorage state + cross-tab sync, used by the two above
   hooks/useHistory.ts
+  hooks/useLiveCandles.ts     # history + live quote → PriceChart props
   components/
+    DetailView.tsx            # watchlist beside the selected symbol's stats and chart
+    GridView.tsx              # one ChartTile per watchlist symbol
+    WatchlistControls.tsx     # TickerSearch + PresetMenu
+    QuotePrice.tsx            # price + coloured change (list, tile, header)
+    StaleDot.tsx, RemoveButton.tsx, SegmentedToggle.tsx  # small shared pieces
     Watchlist.tsx             # rows: symbol, name, price, change, % change
     TickerSearch.tsx          # search + add; accepts bare KR codes
     PresetMenu.tsx            # apply / save / delete presets

@@ -1,5 +1,5 @@
 import type { Candle, Quote } from '../types/stock'
-import { applyQuote } from './candles'
+import { applyQuote, inBar } from './candles'
 
 export interface Stats {
   open: number | null // null until today's daily bar is known
@@ -21,8 +21,8 @@ const YEAR = 365 * 86_400
 export function computeStats(quote: Quote, daily: Candle[]): Stats {
   const bars = applyQuote(daily, quote, '1d')
   const last = bars.at(-1)
-  // Today's bar: the one the quote falls into (applyQuote's period rule).
-  const today = last && quote.marketTime >= last.time && quote.marketTime < last.time + 86_400 - 7200 ? last : null
+  // Today's bar: the one the quote falls into.
+  const today = last && inBar(quote.marketTime, last.time, '1d') ? last : null
 
   const since = quote.marketTime - YEAR
   let low52: number | null = null

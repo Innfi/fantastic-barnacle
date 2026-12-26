@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import { palette, toneClass, type Convention } from '../lib/colors'
-import { formatChange, formatPercent, formatPrice } from '../lib/format'
+import type { Convention } from '../lib/colors'
 import { formatMarketTime } from '../lib/time'
-import { displayCurrency, isIndex, regionOf, type Quote, type Symbol } from '../types/stock'
+import { isIndex, regionOf, type Quote, type Symbol } from '../types/stock'
+import { QuotePrice } from './QuotePrice'
 
 interface Props {
   symbol: Symbol
@@ -13,8 +13,6 @@ interface Props {
 
 export function SymbolHeader({ symbol, quote, error, convention }: Props) {
   const region = regionOf(symbol)
-  const p = palette(convention, region)
-  const cur = quote ? displayCurrency(symbol, quote.currency) : ''
   return (
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
@@ -41,15 +39,11 @@ export function SymbolHeader({ symbol, quote, error, convention }: Props) {
         </p>
       </div>
       {quote && (
-        <div className="text-right tabular-nums">
-          <div className="text-2xl">{formatPrice(quote.price, cur)}</div>
-          <div className={toneClass(p, quote.change)}>
-            {formatChange(quote.change, cur)} ({formatPercent(quote.changePercent)})
-          </div>
+        <QuotePrice quote={quote} convention={convention} size="lg">
           {quote.marketTime > 0 && (
-            <div className="text-xs text-slate-500">as of {formatMarketTime(quote.marketTime, region)}</div>
+            <span className="block text-xs text-slate-500">as of {formatMarketTime(quote.marketTime, region)}</span>
           )}
-        </div>
+        </QuotePrice>
       )}
     </div>
   )

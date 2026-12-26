@@ -57,11 +57,6 @@ export async function search(query: string, signal?: AbortSignal): Promise<Searc
   return body.results
 }
 
-export async function healthz(signal?: AbortSignal): Promise<boolean> {
-  const body = await getJSON<{ status: string }>('/healthz', signal)
-  return body.status === 'ok'
-}
-
 // Commas stay literal: the backend splits on them.
 function symbolsParam(symbols: readonly Symbol[]): string {
   return symbols.map(encodeURIComponent).join(',')

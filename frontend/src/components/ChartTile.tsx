@@ -1,12 +1,13 @@
 import { useMemo, useRef, useState } from 'react'
-import { useHistory } from '../hooks/useHistory'
 import { useInView } from '../hooks/useInView'
-import { applyQuote, isIntraday } from '../lib/candles'
+import { useLiveCandles } from '../hooks/useLiveCandles'
+import { isIntraday } from '../lib/candles'
 import { MARKET_TZ } from '../lib/chartTime'
-import { palette, toneClass, type Convention } from '../lib/colors'
-import { formatChange, formatPercent, formatPrice } from '../lib/format'
+import { palette, type Convention } from '../lib/colors'
 import { displayCurrency, isIndex, regionOf, type Interval, type Quote, type Range, type Symbol } from '../types/stock'
 import { PriceChart } from './PriceChart'
+import { QuotePrice } from './QuotePrice'
+import { RemoveButton } from './RemoveButton'
 import { StaleDot } from './StaleDot'
 
 interface Props {
@@ -34,18 +35,11 @@ export function ChartTile({ symbol, quote, error, range, interval, asOf, convent
   const [held, setHeld] = useState(live)
   if (inView && held !== live) setHeld(live)
 
-  const history = useHistory(seen ? symbol : null, range, interval, inView ? live : held)
-  const series = history.series
-  const candles = useMemo(() => {
-    if (!series) return []
-    const ok = series.symbol === symbol && series.interval === interval
-    return applyQuote(series.candles, ok ? quote : undefined, series.interval)
-  }, [series, symbol, interval, quote])
+  const { series, chart } = useLiveCandles(seen ? symbol : null, quote, range, interval, inView ? live : held)
 
   const region = regionOf(symbol)
   const colors = useMemo(() => palette(convention, region), [convention, region])
   const cur = displayCurrency(symbol, quote?.currency ?? series?.currency ?? '')
-  const tone = quote ? toneClass(colors, quote.change) : 'text-slate-400'
 
   return (
     <article ref={ref} className="group flex min-w-0 flex-col rounded-md border border-slate-800">
@@ -68,37 +62,14 @@ export function ChartTile({ symbol, quote, error, range, interval, asOf, convent
               {error ? <span className="text-rose-400">{error}</span> : (quote?.name ?? ' ')}
             </span>
           </span>
-          {quote && (
-            <span className="text-right tabular-nums">
-              <span className="block text-base">{formatPrice(quote.price, cur)}</span>
-              <span className={`block text-xs ${tone}`}>
-                {formatChange(quote.change, cur)} ({formatPercent(quote.changePercent)})
-              </span>
-            </span>
-          )}
+          {quote && <QuotePrice quote={quote} convention={convention} size="md" />}
         </button>
-        <button
-          type="button"
-          onClick={() => onRemove(symbol)}
-          aria-label={`Remove ${symbol}`}
-          title={`Remove ${symbol}`}
-          className="mt-1 mr-1 rounded px-2 py-1 text-slate-500 opacity-0 group-hover:opacity-100 hover:text-rose-400 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-        >
-          ×
-        </button>
+        <div className="mt-1 mr-1">
+          <RemoveButton symbol={symbol} onRemove={onRemove} />
+        </div>
       </header>
       <div className="h-80 p-2">
-        <PriceChart
-          compact
-          candles={candles}
-          currency={cur}
-          tz={MARKET_TZ[region]}
-          intraday={series ? isIntraday(series.interval) : isIntraday(interval)}
-          viewKey={series ? `${series.symbol}|${series.range}|${series.interval}` : ''}
-          loading={!seen || history.loading}
-          error={history.error}
-          colors={colors}
-        />
+        <PriceChart {...chart} compact currency={cur} tz={MARKET_TZ[region]} loading={!seen || chart.loading} colors={colors} />
       </div>
     </article>
   )
