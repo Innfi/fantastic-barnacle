@@ -244,6 +244,7 @@ handlers := api.NewHandlers(p, nil)
 | GET | `/api/stream?symbols=AAPL,005930.KS` | **SSE**. Main quote channel; see below |
 | GET | `/api/quotes?symbols=AAPL,005930.KS` | One-shot snapshot (debugging, curl, fallback). Max ~25 symbols; fetched concurrently (`errgroup`, limit 5) |
 | GET | `/api/history/{symbol}?range=1mo&interval=1d` | Whitelist `range`/`interval` values |
+| GET | `/api/insights?symbols=AAPL,005930.KS` | Comparison metrics from 1Y daily bars; same symbol limit as quotes. See [Insights](#insights-apiinsights) |
 | GET | `/api/search?q=samsung` | Filter to US + KRX equities/ETFs |
 | GET | `/healthz` | Liveness |
 | GET | `/*` | Embedded frontend (SPA fallback to `index.html`) |
@@ -425,6 +426,28 @@ frontend/src/
 9. **Polish** — stat tiles, market status, currency/color/timezone handling, stale/reconnecting/error states. Tiles: open, prev close, day range, volume, 52W range with position marker; open and 52W come from a separate 1Y/1d history fetch (refetched every 30 min of stream time; the live quote is folded in between). Colors setting `By market` (default: US green-up, KR red-up/blue-down) / `Green up` / `Red up`, persisted, applied to rows, header, legend and chart. Market badges show a countdown to next open/close (exchange time on hover). KR symbols carry a "delayed ~20m" badge; stale quotes get a marker on the row and a header badge. Note: the mock source's daily bars and quote day range are generated independently, so open can fall outside the day range under `PROVIDER=mock`.
 10. **Packaging** — embed + SPA fallback, build script, root README, `.gitignore` (`node_modules`, `web/dist/*` except `.gitkeep`, binaries, `.env`). Embed/SPA fallback and ignore rules landed in milestones 1 and 6; this adds `build.ps1` / `build.sh`, `bin/` in `.gitignore`, `README.md` (+ `docs/screenshot.png`). Verified: PS 5.1 build with tests, failure propagation, a fresh clone building from nothing via `build.sh`, and the packaged binary serving UI, SPA fallback, assets and API. Binary ≈ 8 MB.
 10a. **ETFs and indices** (after milestone 10) — ETFs (US and KR) already worked; added the four indices above end to end (symbol parsing both sides, Yahoo `INDEX` handling, mock entries, points formatting, hidden empty volume pane, "index" badge). Fixed a search bug found while testing: Enter pressed before the results for the typed text arrived used the stale list or added the text as a US ticker ("kospi" → `KOSPI`); Enter now waits for the matching results. Verified against live Yahoo in headless Chrome.
+
+## Next: investment candidates
+
+Goal: answer "which stocks deserve research time, and why?" with a ranked shortlist whose reasons are visible. Not buy/sell signals.
+
+Assumptions (revisit if they change): long-term, fundamentals-led style; US first for fundamentals, then KR; personal use only (public use would raise data licensing and investment-advice regulation questions).
+
+11. **Compare watchlist** (done) — `internal/analysis` (pure, no I/O) turns 1Y daily bars into returns, volatility, drawdown and trend metrics; `/api/insights`; sortable Compare view. See [Insights](#insights-apiinsights).
+12. **Fundamentals** — separate `FundamentalsProvider` interface; `Provider` stays price-only. US: SEC EDGAR (official, no key). KR: OpenDART (official, free key). Start with P/E, P/B, ROE, revenue growth, operating margin, debt/equity. Store the filing date with every value (milestone 15 needs it). Hardest step, because accounting tags vary by company: prototype 5 US + 5 KR companies before committing.
+13. **Screener** — SQLite plus a nightly job after each market closes, over a fixed universe (~100 US + ~100 KR large caps). Never scan live through Yahoo (rate limits). Filters first (e.g. ROE > 15%, debt/equity < 1, above the 200-day average), saved like presets. Save daily metric snapshots from day one; they can't be recreated honestly later.
+14. **Score + explanation** — percentile rank within the same market, ideally the same sector, grouped into value, quality, growth, momentum and risk. Always show the breakdown; missing data shows as missing, never as zero. Candidate notes: thesis, risks, status (researching / rejected / bought).
+15. **Validate** — compare the top-ranked group with the index after costs. Avoid look-ahead bias (use filing dates, not quarter ends) and survivorship bias (today's large caps already won).
+
+### Insights (`/api/insights`)
+
+Computed per request from the cached 1Y/1d history (30m TTL), so it adds no cache of its own. Percentages; `null` means not enough history.
+
+- **Returns** (1M/3M/6M/1Y) use dividend-adjusted closes (Yahoo `adjclose`, kept in `Candle.AdjClose`, not sent to clients). If any bar lacks one, the whole series falls back to plain closes and `adjusted` is false; mixing the two would create false jumps.
+- **Lookback** is calendar months: the last bar on or before the target day. Yahoo's 1Y range starts at the first session after "a year ago", so a first bar up to 7 days late is accepted.
+- **Excess return** (6M/1Y) is price only on both sides, because `^GSPC` and `^KS11` exclude dividends. KOSDAQ stocks are also compared with `^KS11`, so all KR stocks share one benchmark. Indices have none. A failed benchmark leaves these `null` and is reported in `errors`.
+- **Volatility** (annualized) and **max drawdown** need at least 60 daily returns; moving averages need their full 50 / 200 bars.
+- The mock source makes one bar per calendar day, so its 252-bar "year" covers about 8 months and 1Y metrics are `null` under `PROVIDER=mock`.
 
 ## Open items
 

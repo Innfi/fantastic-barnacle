@@ -76,6 +76,9 @@ type Candle struct {
 	Low    float64 `json:"low"`
 	Close  float64 `json:"close"`
 	Volume int64   `json:"volume"`
+	// AdjClose is Close adjusted for dividends as well as splits; 0 when the
+	// source doesn't supply it. Used by internal/analysis, not sent to clients.
+	AdjClose float64 `json:"-"`
 }
 
 // Series is a symbol's candle history for one range/interval.

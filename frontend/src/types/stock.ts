@@ -58,6 +58,36 @@ export interface QuotesResponse {
   errors: Record<Symbol, string>
 }
 
+/**
+ * One symbol's comparison metrics over about a year of daily bars. Values are
+ * percentages; null means not enough history (or no benchmark for excess*).
+ */
+export interface Insight {
+  symbol: Symbol
+  benchmark: string // '' for indices
+  return1M: number | null
+  return3M: number | null
+  return6M: number | null
+  return1Y: number | null
+  excess6M: number | null // percentage points vs benchmark, price only
+  excess1Y: number | null
+  volatility: number | null
+  maxDrawdown: number | null
+  fromHigh52: number | null
+  vsSma50: number | null
+  vsSma200: number | null
+  adjusted: boolean // returns include dividends
+  lastBar: number // unix seconds
+  stale: boolean
+}
+
+/** Body of GET /api/insights. */
+export interface InsightsResponse {
+  asOf: number
+  insights: Insight[]
+  errors: Record<Symbol, string>
+}
+
 export interface MarketStatus {
   open: boolean
   nextOpen?: number // unix seconds; set when closed

@@ -319,6 +319,10 @@ func candles(r chartResult, iv provider.Interval) []provider.Candle {
 		return []provider.Candle{}
 	}
 	q := r.Indicators.Quote[0]
+	var adj []*float64
+	if len(r.Indicators.AdjClose) > 0 {
+		adj = r.Indicators.AdjClose[0].AdjClose
+	}
 	out := make([]provider.Candle, 0, len(r.Timestamp))
 	for i, ts := range r.Timestamp {
 		o, h, l, c := at(q.Open, i), at(q.High, i), at(q.Low, i), at(q.Close, i)
@@ -328,10 +332,15 @@ func candles(r chartResult, iv provider.Interval) []provider.Candle {
 		if n := len(out); n > 0 && ts <= out[n-1].Time {
 			continue
 		}
+		var ac float64
+		if p := at(adj, i); p != nil && *p > 0 {
+			ac = *p
+		}
 		if n := len(out); n > 0 && !iv.Intraday() &&
 			ts < out[n-1].Time+int64((iv.Duration()-periodSlack).Seconds()) {
 			last := &out[n-1]
 			last.Close = *c
+			last.AdjClose = ac
 			last.High = math.Max(last.High, math.Max(*h, *c))
 			last.Low = math.Min(last.Low, math.Min(*l, *c))
 			continue
@@ -341,12 +350,13 @@ func candles(r chartResult, iv provider.Interval) []provider.Candle {
 			v = int64(*p)
 		}
 		out = append(out, provider.Candle{
-			Time:   ts,
-			Open:   *o,
-			High:   math.Max(*h, math.Max(*o, *c)),
-			Low:    math.Min(*l, math.Min(*o, *c)),
-			Close:  *c,
-			Volume: v,
+			Time:     ts,
+			Open:     *o,
+			High:     math.Max(*h, math.Max(*o, *c)),
+			Low:      math.Min(*l, math.Min(*o, *c)),
+			Close:    *c,
+			Volume:   v,
+			AdjClose: ac,
 		})
 	}
 	return out

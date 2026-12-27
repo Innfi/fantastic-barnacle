@@ -188,6 +188,8 @@ func (s *Source) series(sym provider.Symbol, e entry, rng provider.Range, iv pro
 			Low:    roundPrice(sym, lo),
 			Close:  roundPrice(sym, c),
 			Volume: int64(perCandle * (0.5 + rnd.Float64())),
+
+			AdjClose: roundPrice(sym, c), // the mock pays no dividends
 		}
 	}
 	return out

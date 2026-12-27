@@ -12,6 +12,7 @@ Personal dashboard for **US** (NYSE/NASDAQ) and **Korean** (KOSPI/KOSDAQ) stocks
 - **Live quotes**: pushed over Server-Sent Events every 60s while a market you watch is open. No polling when markets are closed or the tab is hidden.
 - **Charts**: candlesticks plus volume for 1D / 5D / 1M / 6M / 1Y / 5Y, with the axis in exchange time (ET / KST).
 - **Grid view**: every watchlist symbol as its own chart, two per row, sharing one range. Switch with Detail / Grid in the header; click a chart's title to open it in Detail. Charts load when scrolled into view.
+- **Compare view**: sortable table of the watchlist with 1M–1Y returns (dividends included), 6M/1Y return versus the S&P 500 or KOSPI, distance from the 52-week high and the 50/200-day averages, volatility and max drawdown. Click a column title to sort, hover it for the definition. For research, not investment advice.
 - **Stats**: open, previous close, day range, volume, 52-week range.
 - **Market status**: US and KRX open/closed badges with countdowns; holidays and early closes included.
 - **Colours**: by market (US green-up, KR red-up/blue-down), or one convention for everything.
@@ -115,6 +116,7 @@ backend/                Go server (stdlib net/http)
   cmd/server/           entry point: config, wiring, graceful shutdown
   internal/provider/    data source interface; yahoo/, mock/, cached/ (TTL + singleflight + stale-on-error)
   internal/api/         REST handlers and the /api/stream SSE endpoint
+  internal/analysis/    comparison metrics from daily candles (pure functions)
   internal/market/      US / KRX trading hours and holidays
   web/                  embeds the built frontend (web/dist) with SPA fallback
 frontend/               React + TypeScript + Vite + Tailwind

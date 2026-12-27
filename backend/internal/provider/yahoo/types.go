@@ -25,6 +25,9 @@ type chartResult struct {
 			Close  []*float64 `json:"close"`
 			Volume []*float64 `json:"volume"` // float: Yahoo occasionally emits 1.0e7 style values
 		} `json:"quote"`
+		AdjClose []struct { // daily and weekly only
+			AdjClose []*float64 `json:"adjclose"`
+		} `json:"adjclose"`
 	} `json:"indicators"`
 }
 

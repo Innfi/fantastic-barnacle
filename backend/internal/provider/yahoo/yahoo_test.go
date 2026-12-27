@@ -2,6 +2,7 @@ package yahoo
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -470,4 +471,20 @@ func TestLive(t *testing.T) {
 		BareKRCode:   "247540",
 		BareKRExpect: provider.MustParseSymbol("247540.KQ"),
 	})
+}
+
+func TestCandlesAdjustedClose(t *testing.T) {
+	var resp chartResponse
+	if err := json.Unmarshal(fixture(t, "chart_AAPL_5y.json"), &resp); err != nil {
+		t.Fatal(err)
+	}
+	cs := candles(resp.Chart.Result[0], provider.Interval1wk)
+	first, last := cs[0], cs[len(cs)-1]
+	if first.AdjClose <= 0 || first.AdjClose >= first.Close {
+		t.Errorf("first bar: adjusted %v should be below close %v (dividends since)", first.AdjClose, first.Close)
+	}
+	// The folded in-progress bar replaces the adjusted close too.
+	if last.AdjClose != last.Close {
+		t.Errorf("last bar: adjusted %v != close %v", last.AdjClose, last.Close)
+	}
 }

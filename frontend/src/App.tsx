@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ColorSetting } from './components/ColorSetting'
+import { CompareView } from './components/CompareView'
 import { DetailView } from './components/DetailView'
 import { GridView } from './components/GridView'
 import { MarketStatus } from './components/MarketStatus'
@@ -12,7 +13,7 @@ import { isConvention } from './lib/colors'
 import { RANGES, type RangeLabel, type Symbol } from './types/stock'
 
 const isRangeLabel = (v: unknown): v is RangeLabel => RANGES.some((r) => r.label === v)
-const isView = (v: unknown): v is View => v === 'detail' || v === 'grid'
+const isView = (v: unknown): v is View => v === 'detail' || v === 'grid' || v === 'compare'
 
 export default function App() {
   const watchlist = useWatchlist()
@@ -27,10 +28,14 @@ export default function App() {
   const [convention, setConvention] = usePersistentState('stockdash.colors', 'auto', isConvention)
   const [rangeLabel, setRangeLabel] = usePersistentState<RangeLabel>('stockdash.range', '1M', isRangeLabel)
   const [view, setView] = usePersistentState<View>('stockdash.view', 'detail', isView)
+  const openDetail = (sym: Symbol) => {
+    setPicked(sym)
+    setView('detail')
+  }
   const shared = { watchlist, stream, convention, rangeLabel, onRangeChange: setRangeLabel }
 
   return (
-    <div className={`mx-auto flex min-h-screen flex-col p-4 ${view === 'grid' ? 'max-w-[96rem]' : 'max-w-6xl'}`}>
+    <div className={`mx-auto flex min-h-screen flex-col p-4 ${view === 'detail' ? 'max-w-6xl' : 'max-w-[96rem]'}`}>
       <header className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <h1 className="text-lg font-semibold">Stock Dashboard</h1>
@@ -50,13 +55,9 @@ export default function App() {
       )}
 
       {view === 'grid' ? (
-        <GridView
-          {...shared}
-          onOpen={(sym) => {
-            setPicked(sym)
-            setView('detail')
-          }}
-        />
+        <GridView {...shared} onOpen={openDetail} />
+      ) : view === 'compare' ? (
+        <CompareView watchlist={watchlist} stream={stream} convention={convention} onOpen={openDetail} />
       ) : (
         <DetailView {...shared} selected={selected} onSelect={setPicked} />
       )}
