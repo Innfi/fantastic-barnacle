@@ -449,11 +449,23 @@ Computed per request from the cached 1Y/1d history (30m TTL), so it adds no cach
 - **Volatility** (annualized) and **max drawdown** need at least 60 daily returns; moving averages need their full 50 / 200 bars.
 - The mock source makes one bar per calendar day, so its 252-bar "year" covers about 8 months and 1Y metrics are `null` under `PROVIDER=mock`.
 
+### Fundamentals prototype: US findings (2026-12-28)
+
+Tested SEC `companyfacts` with AAPL, MSFT, JPM, XOM, NVDA, plus GOOGL and BRK for multiple share classes. Verdict: feasible for US with the rules below. KR is not tested yet (OpenDART needs a key).
+
+- **Endpoint**: `https://data.sec.gov/api/xbrl/companyfacts/CIK{10 digits}.json`, no key, ~0.2-0.6 MB compressed, max 10 requests/s. It accepts a generic `User-Agent`; `www.sec.gov` (home of the ticker → CIK file `company_tickers.json`) returned 403 for the same one. SEC asks for a contact email there.
+- **Tags change over time**: pick the candidate tag with the newest period end, never the first that exists. On ties prefer `Revenues` over `RevenueFromContractWithCustomerExcludingAssessedTax` (BRK: 395B vs 270B, same period). JPM needs `RevenuesNetOfInterestExpense`.
+- **Trailing 12 months** = last fiscal year + current year-to-date − same period a year earlier. Worked for revenue and net income at all seven. Match periods by dates with ~10 days of tolerance (52/53-week years). For duplicates of one period use the latest `filed`; milestone 15 needs the value as first filed, so keep every filing.
+- **Operating margin** is missing for JPM, XOM and BRK (no `OperatingIncomeLoss`): show `null`, don't approximate.
+- **Debt** is the least uniform: total tags, noncurrent + current pairs and lease-inclusive variants all occur. Only combine values with the same balance-sheet date; return `null` when a part is missing. Debt/equity is not comparable for banks.
+- **Share count** is absent or years old for multi-class companies on the `dei` tag (GOOGL absent, BRK 2011). Fall back to `CommonStockSharesOutstanding` when current (GOOGL works; BRK unresolved). P/E and P/B were not computed: they also need the price.
+- **A ticker can move to a new CIK**: XOM became a new holding company on 2026-07-01. The old CIK (34088) no longer lists the ticker, and its facts end at 2026-03-31. Treat facts older than ~6 months as stale, and allow several CIKs per symbol.
+
 ## Open items
 
 - **`fallback` decorator** — deferred until a second real source exists (with only Yahoo and the mock, it could only fall back to fake prices).
 - **API key loading** (`<SOURCE>_API_KEY`) — deferred until a source needs one.
-- **KRX 2027 lunar holidays** — add once KRX publishes its calendar.
+- **KRX 2027 lunar holidays** — add once KRX publishes its calendar. Checked 2026-12-28: no official KRX list found. Expected weekday closures to confirm: Feb 8–9 (Seollal), May 3 (Labor Day substitute), May 13 (Buddha's Birthday), Jul 19 (Constitution Day substitute), Sep 14–16 (Chuseok).
 
 ## Out of scope (for now)
 
