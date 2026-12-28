@@ -67,14 +67,16 @@ backend/
     provider.go               # Provider interface, domain types, sentinel errors
     symbol.go                 # canonical symbol type + parsing
     timeframe.go              # Range / Interval whitelist + defaults
-    batch.go                  # FetchQuotes: bounded-concurrency batch over Quote
+    batch.go                  # FetchQuotes / FetchHistories: bounded-concurrency batches
     factory.go                # Config + Factory types
     registry/
       registry.go             # name → Factory map; New(cfg). Separate pkg: avoids import cycle
     mock/
       mock.go                 # deterministic fake source (offline dev, tests)
     yahoo/
-      yahoo.go                # Yahoo HTTP client, JSON → domain types (canonical symbols = Yahoo symbols, no mapping)
+      yahoo.go                # Provider methods (canonical symbols = Yahoo symbols, no mapping)
+      client.go               # HTTP client, chart validation, error mapping
+      parse.go                # Yahoo JSON → domain types
       types.go                # Yahoo response JSON types
       yahoo_test.go           # parse tests against saved fixtures
       testdata/               # recorded Yahoo responses
@@ -242,7 +244,7 @@ handlers := api.NewHandlers(p, nil)
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/stream?symbols=AAPL,005930.KS` | **SSE**. Main quote channel; see below |
-| GET | `/api/quotes?symbols=AAPL,005930.KS` | One-shot snapshot (debugging, curl, fallback). Max ~25 symbols; fetched concurrently (`errgroup`, limit 5) |
+| GET | `/api/quotes?symbols=AAPL,005930.KS` | One-shot snapshot (debugging, curl, fallback). Max ~25 symbols; fetched concurrently (limit 5) |
 | GET | `/api/history/{symbol}?range=1mo&interval=1d` | Whitelist `range`/`interval` values |
 | GET | `/api/insights?symbols=AAPL,005930.KS` | Comparison metrics from 1Y daily bars; same symbol limit as quotes. See [Insights](#insights-apiinsights) |
 | GET | `/api/search?q=samsung` | Filter to US + KRX equities/ETFs |

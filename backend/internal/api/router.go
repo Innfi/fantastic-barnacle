@@ -76,5 +76,5 @@ func (r *statusRecorder) WriteHeader(code int) {
 }
 
 // Unwrap lets http.ResponseController reach Flush / SetWriteDeadline on the
-// underlying writer (needed for SSE later).
+// underlying writer (needed by the SSE stream).
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }

@@ -59,7 +59,7 @@ func TestFetchQuotes(t *testing.T) {
 			if !errors.Is(r.Err, ErrNotFound) {
 				t.Errorf("BAD err = %v", r.Err)
 			}
-		} else if r.Err != nil || r.Quote.Symbol != syms[i] {
+		} else if r.Err != nil || r.Value.Symbol != syms[i] {
 			t.Errorf("%s: %+v", syms[i], r)
 		}
 	}

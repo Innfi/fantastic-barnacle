@@ -60,12 +60,12 @@ type QuotesResponse struct {
 }
 
 func (h *Handlers) quotes(w http.ResponseWriter, r *http.Request) {
-	syms, err := ParseSymbolList(r.URL.Query().Get("symbols"))
+	syms, err := parseSymbolList(r.URL.Query().Get("symbols"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	resp, firstErr := h.FetchQuotes(r.Context(), syms)
+	resp, firstErr := h.fetchQuotes(r.Context(), syms)
 	if r.Context().Err() != nil {
 		return // client gone
 	}
@@ -76,21 +76,29 @@ func (h *Handlers) quotes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// FetchQuotes fetches a batch. Per-symbol failures go into Errors; firstErr
+// fetchQuotes fetches a batch. Per-symbol failures go into Errors; firstErr
 // is the first failure (used to pick a status when everything failed).
-func (h *Handlers) FetchQuotes(ctx context.Context, syms []provider.Symbol) (resp QuotesResponse, firstErr error) {
-	resp = QuotesResponse{AsOf: h.now().Unix(), Quotes: []provider.Quote{}, Errors: map[string]string{}}
-	for _, res := range provider.FetchQuotes(ctx, h.p, syms, fetchConcurrency) {
+func (h *Handlers) fetchQuotes(ctx context.Context, syms []provider.Symbol) (resp QuotesResponse, firstErr error) {
+	quotes, errs, firstErr := splitResults(provider.FetchQuotes(ctx, h.p, syms, fetchConcurrency))
+	return QuotesResponse{AsOf: h.now().Unix(), Quotes: quotes, Errors: errs}, firstErr
+}
+
+// splitResults separates a batch into its values, in order, and client-facing
+// messages for the symbols that failed. firstErr is the first failure. values
+// and errs are never nil, so they encode as [] and {}.
+func splitResults[T any](results []provider.Result[T]) (values []T, errs map[string]string, firstErr error) {
+	values, errs = []T{}, map[string]string{}
+	for _, res := range results {
 		if res.Err != nil {
 			if firstErr == nil {
 				firstErr = res.Err
 			}
-			resp.Errors[res.Symbol.String()] = publicMessage(res.Err)
+			errs[res.Symbol.String()] = publicMessage(res.Err)
 			continue
 		}
-		resp.Quotes = append(resp.Quotes, res.Quote)
+		values = append(values, res.Value)
 	}
-	return resp, firstErr
+	return values, errs, firstErr
 }
 
 func (h *Handlers) history(w http.ResponseWriter, r *http.Request) {
@@ -129,8 +137,8 @@ func (h *Handlers) search(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"results": rs})
 }
 
-// ParseSymbolList parses "AAPL,005930.KS", de-duplicating and enforcing MaxSymbols.
-func ParseSymbolList(raw string) ([]provider.Symbol, error) {
+// parseSymbolList parses "AAPL,005930.KS", de-duplicating and enforcing MaxSymbols.
+func parseSymbolList(raw string) ([]provider.Symbol, error) {
 	var syms []provider.Symbol
 	seen := map[provider.Symbol]bool{}
 	var bad []string
@@ -159,8 +167,8 @@ func ParseSymbolList(raw string) ([]provider.Symbol, error) {
 	return syms, nil
 }
 
-// StatusFor maps provider sentinel errors to HTTP status codes.
-func StatusFor(err error) int {
+// statusFor maps provider sentinel errors to HTTP status codes.
+func statusFor(err error) int {
 	switch {
 	case errors.Is(err, provider.ErrInvalidSymbol), errors.Is(err, provider.ErrInvalidArgument):
 		return http.StatusBadRequest
@@ -181,7 +189,7 @@ func StatusFor(err error) int {
 
 // publicMessage is a short client-facing message; details stay in server logs.
 func publicMessage(err error) string {
-	switch StatusFor(err) {
+	switch statusFor(err) {
 	case http.StatusBadRequest:
 		return err.Error()
 	case http.StatusNotFound:
@@ -201,7 +209,7 @@ func writeProviderError(w http.ResponseWriter, err error) {
 	if errors.Is(err, context.Canceled) {
 		return // client disconnected; nobody to answer
 	}
-	status := StatusFor(err)
+	status := statusFor(err)
 	if status >= 500 {
 		slog.Warn("provider error", "status", status, "err", err)
 	}

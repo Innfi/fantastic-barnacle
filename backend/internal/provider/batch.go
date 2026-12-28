@@ -5,36 +5,24 @@ import (
 	"sync"
 )
 
-// QuoteResult is one symbol's outcome in a batch fetch.
-type QuoteResult struct {
+// Result is one symbol's outcome in a batch fetch. Value is only meaningful
+// when Err is nil.
+type Result[T any] struct {
 	Symbol Symbol
-	Quote  Quote
-	Err    error
-}
-
-// SeriesResult is one symbol's outcome in a batch history fetch.
-type SeriesResult struct {
-	Symbol Symbol
-	Series Series
+	Value  T
 	Err    error
 }
 
 // FetchQuotes fetches quotes for all symbols with at most limit calls in
 // flight. Results keep the input order; per-symbol errors don't stop others.
-func FetchQuotes(ctx context.Context, p Provider, syms []Symbol, limit int) []QuoteResult {
-	return fetchAll(ctx, syms, limit, func(sym Symbol) QuoteResult {
-		res := QuoteResult{Symbol: sym}
-		res.Quote, res.Err = p.Quote(ctx, sym)
-		return res
-	})
+func FetchQuotes(ctx context.Context, p Provider, syms []Symbol, limit int) []Result[Quote] {
+	return fetchAll(ctx, syms, limit, p.Quote)
 }
 
 // FetchHistories is FetchQuotes for candle history.
-func FetchHistories(ctx context.Context, p Provider, syms []Symbol, rng Range, iv Interval, limit int) []SeriesResult {
-	return fetchAll(ctx, syms, limit, func(sym Symbol) SeriesResult {
-		res := SeriesResult{Symbol: sym}
-		res.Series, res.Err = p.History(ctx, sym, rng, iv)
-		return res
+func FetchHistories(ctx context.Context, p Provider, syms []Symbol, rng Range, iv Interval, limit int) []Result[Series] {
+	return fetchAll(ctx, syms, limit, func(ctx context.Context, sym Symbol) (Series, error) {
+		return p.History(ctx, sym, rng, iv)
 	})
 }
 
@@ -43,12 +31,9 @@ func FetchHistories(ctx context.Context, p Provider, syms []Symbol, rng Range, i
 // Symbols still queued when ctx ends are fetched without waiting for a slot:
 // a source fails at once on a finished context, and the cache decorator can
 // still answer from memory.
-func fetchAll[R any](ctx context.Context, syms []Symbol, limit int, fetch func(Symbol) R) []R {
-	if limit < 1 {
-		limit = 1
-	}
-	out := make([]R, len(syms))
-	sem := make(chan struct{}, limit)
+func fetchAll[T any](ctx context.Context, syms []Symbol, limit int, fetch func(context.Context, Symbol) (T, error)) []Result[T] {
+	out := make([]Result[T], len(syms))
+	sem := make(chan struct{}, max(limit, 1))
 	var wg sync.WaitGroup
 	for i, sym := range syms {
 		wg.Add(1)
@@ -59,7 +44,8 @@ func fetchAll[R any](ctx context.Context, syms []Symbol, limit int, fetch func(S
 				defer func() { <-sem }()
 			case <-ctx.Done():
 			}
-			out[i] = fetch(sym)
+			v, err := fetch(ctx, sym)
+			out[i] = Result[T]{Symbol: sym, Value: v, Err: err}
 		}()
 	}
 	wg.Wait()

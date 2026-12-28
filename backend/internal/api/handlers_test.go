@@ -167,8 +167,8 @@ func TestStatusFor(t *testing.T) {
 		errors.New("other"):         500,
 	}
 	for err, want := range cases {
-		if got := StatusFor(fmt.Errorf("wrapped: %w", err)); got != want {
-			t.Errorf("StatusFor(%v) = %d, want %d", err, got, want)
+		if got := statusFor(fmt.Errorf("wrapped: %w", err)); got != want {
+			t.Errorf("statusFor(%v) = %d, want %d", err, got, want)
 		}
 	}
 }

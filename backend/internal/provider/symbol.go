@@ -29,16 +29,15 @@ const (
 // rejected rather than shown with the wrong hours.
 type Index struct {
 	Symbol string // canonical and Yahoo form, e.g. "^GSPC"
-	Name   string
 	Region Region
 }
 
 // SupportedIndices lists the indices the app accepts, in display order.
 var SupportedIndices = []Index{
-	{"^GSPC", "S&P 500", RegionUS},
-	{"^VIX", "CBOE Volatility Index", RegionUS},
-	{"^KS11", "KOSPI Composite Index", RegionKR},
-	{"^KQ11", "KOSDAQ Composite Index", RegionKR},
+	{"^GSPC", RegionUS},
+	{"^VIX", RegionUS},
+	{"^KS11", RegionKR},
+	{"^KQ11", RegionKR},
 }
 
 func lookupIndex(code string) (Index, bool) {

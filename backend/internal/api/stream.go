@@ -39,7 +39,7 @@ type marketSnapshot = map[provider.Region]market.Status
 // heartbeat. One connection per tab; the cached provider dedupes upstream
 // calls across connections.
 func (h *Handlers) stream(w http.ResponseWriter, r *http.Request) {
-	syms, err := ParseSymbolList(r.URL.Query().Get("symbols"))
+	syms, err := parseSymbolList(r.URL.Query().Get("symbols"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -111,12 +111,12 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request) {
 // pushQuotes fetches and sends one "quotes" event, or an "error" event when
 // every symbol failed. Returns false if the stream should end.
 func (h *Handlers) pushQuotes(ctx context.Context, sw *sseWriter, syms []provider.Symbol) bool {
-	resp, firstErr := h.FetchQuotes(ctx, syms)
+	resp, firstErr := h.fetchQuotes(ctx, syms)
 	if ctx.Err() != nil {
 		return false
 	}
 	if len(resp.Quotes) == 0 && firstErr != nil {
-		if StatusFor(firstErr) >= 500 {
+		if statusFor(firstErr) >= 500 {
 			slog.Warn("stream: quote batch failed", "err", firstErr)
 		}
 		return sw.event("error", map[string]string{"message": publicMessage(firstErr)})
