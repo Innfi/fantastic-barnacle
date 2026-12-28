@@ -9,7 +9,7 @@ Personal dashboard for **US** (NYSE/NASDAQ) and **Korean** (KOSPI/KOSDAQ) stocks
 
 - **Watchlist**: add by ticker (`AAPL`), English name (`apple`) or 6-digit Korean code (`005930`, which resolves to `.KS`/`.KQ`). Saved in the browser. See [Symbols](#symbols).
 - **Presets**: switch the whole watchlist to a built-in list (Indices, US tech, Korea) or one you saved with Presets → Save current as…. A preset is a snapshot: later watchlist edits don't change it until you save again under the same name. Saved in the browser.
-- **Live quotes**: pushed over Server-Sent Events every 60s while a market you watch is open. No polling when markets are closed or the tab is hidden.
+- **Live quotes**: pushed over Server-Sent Events every 60s while a market you watch is open, and for 25 minutes after it closes to catch delayed closing prices. No polling when markets are otherwise closed or the tab is hidden.
 - **Charts**: candlesticks plus volume for 1D / 5D / 1M / 6M / 1Y / 5Y, with the axis in exchange time (ET / KST).
 - **Grid view**: every watchlist symbol as its own chart, two per row, sharing one range. Switch with Detail / Grid in the header; click a chart's title to open it in Detail. Charts load when scrolled into view.
 - **Compare view**: sortable table of the watchlist with 1M–1Y returns (dividends included), 6M/1Y return versus the S&P 500 or KOSPI, distance from the 52-week high and the 50/200-day averages, volatility and max drawdown. Click a column title to sort, hover it for the definition. For research, not investment advice.

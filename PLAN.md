@@ -12,7 +12,7 @@ Not realtime; used ~3h/day max. Polling + caching is sufficient.
 | Frontend | React + Vite + TypeScript + Tailwind | Reuse previous stack |
 | Charts | `lightweight-charts` (candlestick + volume) | Purpose-built for financial charts |
 | Transport | HTTP (JSON) + **SSE** for quote push | Runs locally; network cost ~1ms vs Yahoo ~100–500ms, so protocol isn't the bottleneck. SSE removes client polling with stdlib only |
-| Update model | Backend pushes quotes over SSE every 60s while a market is open; backend TTL cache | No realtime requirement |
+| Update model | Backend pushes quotes over SSE every 60s while a market is open and for 25 min after it closes; backend TTL cache | No realtime requirement |
 | Packaging | Frontend build embedded in Go binary (`embed.FS`) | One binary, one port, same origin → no CORS |
 
 ## Data source: Yahoo endpoints
@@ -265,8 +265,8 @@ One connection per open tab. Single user, so a per-connection loop is enough (no
 4. Send `market` + `quotes` snapshot **immediately**.
 5. Loop on `select`:
    - `ctx.Done()` (client disconnected) → return.
-   - quote ticker (`STREAM_INTERVAL`, 60s): if **any** requested symbol's market is open → fetch via provider, send `quotes`. Otherwise skip.
-   - market ticker (1 min): recompute open/closed; on change send `market` (+ one final `quotes` on close so last price is accurate).
+   - quote ticker (`STREAM_INTERVAL`, 60s): if **any** requested symbol's market is open, or was open 25 min ago (`StreamConfig.Settle`; Korean quotes lag ~20 min, so the closing price arrives late) → fetch via provider, send `quotes`. Otherwise skip.
+   - market ticker (1 min): recompute open/closed; on change send `market` (+ an immediate `quotes` on close).
    - heartbeat ticker (30s): send `: ping` comment to detect dead connections.
 6. `Flush()` after every event.
 

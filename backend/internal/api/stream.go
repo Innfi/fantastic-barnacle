@@ -14,7 +14,8 @@ import (
 
 // StreamConfig controls /api/stream timing.
 type StreamConfig struct {
-	QuoteInterval time.Duration // quote push while a subscribed market is open
+	QuoteInterval time.Duration // quote push while a subscribed market is open or settling
+	Settle        time.Duration // how long pushes continue after a close, for delayed sources
 	MarketCheck   time.Duration // how often open/closed state is re-evaluated
 	Heartbeat     time.Duration // comment line to detect dead connections
 	Retry         time.Duration // browser EventSource reconnect delay
@@ -24,6 +25,7 @@ type StreamConfig struct {
 func DefaultStreamConfig() StreamConfig {
 	return StreamConfig{
 		QuoteInterval: 60 * time.Second,
+		Settle:        25 * time.Minute, // Yahoo's KRX quotes lag about 20 minutes
 		MarketCheck:   time.Minute,
 		Heartbeat:     30 * time.Second,
 		Retry:         5 * time.Second,
@@ -82,7 +84,7 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request) {
 			return
 
 		case <-quoteTick.C:
-			if anyOpen(status, regions) && !h.pushQuotes(ctx, sw, syms) {
+			if h.quotesMoving(regions) && !h.pushQuotes(ctx, sw, syms) {
 				return
 			}
 
@@ -92,8 +94,8 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request) {
 				if !sw.event("market", next) {
 					return
 				}
-				// A subscribed market just closed: push once more so the last
-				// price shown is the closing price.
+				// A subscribed market just closed: push right away. Later ticks
+				// pick up a delayed closing price (see quotesMoving).
 				if justClosed(status, next, regions) && !h.pushQuotes(ctx, sw, syms) {
 					return
 				}
@@ -122,6 +124,13 @@ func (h *Handlers) pushQuotes(ctx context.Context, sw *sseWriter, syms []provide
 		return sw.event("error", map[string]string{"message": publicMessage(firstErr)})
 	}
 	return sw.event("quotes", resp)
+}
+
+// quotesMoving reports whether prices in regions can still change: a market is
+// open, or closed so recently that a delayed source has yet to show the close.
+func (h *Handlers) quotesMoving(regions map[provider.Region]bool) bool {
+	now := h.now()
+	return anyOpen(h.marketAt(now), regions) || anyOpen(h.marketAt(now.Add(-h.Stream.Settle)), regions)
 }
 
 func regionsOf(syms []provider.Symbol) map[provider.Region]bool {

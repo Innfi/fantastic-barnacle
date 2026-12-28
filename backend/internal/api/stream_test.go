@@ -49,7 +49,15 @@ func startStream(t *testing.T, p provider.Provider, mkt *switchableMarket, query
 	t.Helper()
 	h := NewHandlers(p, func() time.Time { return testNow })
 	h.marketAt = mkt.at
-	h.Stream = StreamConfig{QuoteInterval: 30 * time.Millisecond, MarketCheck: 20 * time.Millisecond, Heartbeat: 25 * time.Millisecond, Retry: 5 * time.Second}
+	return startStreamOn(t, h, query)
+}
+
+// startStreamOn is startStream for prepared handlers; it sets fast timing.
+func startStreamOn(t *testing.T, h *Handlers, query string) (<-chan sseEvent, *http.Response, context.CancelFunc) {
+	t.Helper()
+	h.Stream.QuoteInterval = 30 * time.Millisecond
+	h.Stream.MarketCheck = 20 * time.Millisecond
+	h.Stream.Heartbeat = 25 * time.Millisecond
 
 	srv := httptest.NewServer(LogRequests(NewRouter(h, http.NotFoundHandler())))
 	ctx, cancel := context.WithCancel(context.Background())
@@ -204,6 +212,33 @@ func TestStreamFinalQuotesOnClose(t *testing.T) {
 		}
 	}
 	t.Fatalf("no quotes after close transition: %+v", evs)
+}
+
+// Yahoo's Korean quotes lag about 20 minutes, so the closing price only shows
+// up well after the close. Uses the real KRX hours (close 15:30 KST).
+func TestStreamKeepsPushingUntilDelayedCloseArrives(t *testing.T) {
+	kst := time.FixedZone("KST", 9*60*60)
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 11, h, m, 0, 0, kst) } // a Friday
+
+	for _, tc := range []struct {
+		name, symbols string
+		now           time.Time
+		push          bool
+	}{
+		{"before the close", "005930.KS", at(15, 29), true},
+		{"tab opened after the close", "005930.KS", at(15, 52), true},
+		{"delay has passed", "005930.KS", at(15, 56), false},
+		{"other region", "AAPL", at(15, 52), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewHandlers(mockProvider(), func() time.Time { return tc.now })
+			events, _, _ := startStreamOn(t, h, "symbols="+tc.symbols)
+			n := count(collect(events, 200*time.Millisecond), "quotes")
+			if tc.push && n < 3 || !tc.push && n != 1 {
+				t.Errorf("%d quotes events, want repeated pushes = %v", n, tc.push)
+			}
+		})
+	}
 }
 
 func TestStreamErrorEventKeepsStreamOpen(t *testing.T) {
