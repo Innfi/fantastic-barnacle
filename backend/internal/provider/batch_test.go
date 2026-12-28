@@ -22,6 +22,9 @@ func (f *fakeProvider) History(context.Context, Symbol, Range, Interval) (Series
 func (f *fakeProvider) Search(context.Context, string) ([]SearchResult, error) { return nil, nil }
 
 func (f *fakeProvider) Quote(ctx context.Context, sym Symbol) (Quote, error) {
+	if err := ctx.Err(); err != nil {
+		return Quote{}, err
+	}
 	n := f.inFlight.Add(1)
 	defer f.inFlight.Add(-1)
 	for {
@@ -76,7 +79,7 @@ func TestFetchQuotesCanceled(t *testing.T) {
 			canceled++
 		}
 	}
-	if canceled < len(syms)-1 { // at most one may win the semaphore race before seeing ctx
+	if canceled != len(syms) {
 		t.Errorf("canceled results = %d of %d", canceled, len(syms))
 	}
 }

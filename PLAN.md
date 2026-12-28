@@ -308,7 +308,7 @@ data: {"US":{"open":false,"nextOpen":1765204200},"KR":{"open":true,"nextClose":1
 Implemented in the `cached` decorator, so it applies to any source:
 
 - **singleflight** (`golang.org/x/sync/singleflight`): concurrent misses for the same key share one upstream call.
-- **stale-on-error**: if upstream fails and an expired entry exists, serve it with `stale: true`.
+- **stale-on-error**: if upstream fails, or the request deadline passes, and an expired entry exists, serve it with `stale: true`.
 - Cache keys are canonical symbols, so switching sources doesn't need a different key format.
 
 ### Config (env vars)

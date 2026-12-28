@@ -224,6 +224,39 @@ func TestSearch(t *testing.T) {
 	})
 }
 
+// A failed probe must not look like "no such code": the cache would keep the
+// empty result for an hour.
+func TestSearchProbeFailureIsReported(t *testing.T) {
+	probe := func(t *testing.T, ksStatus int, kqFile string) ([]provider.SearchResult, error) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1/finance/search":
+				_, _ = w.Write([]byte(`{"quotes":[]}`))
+			case "/v8/finance/chart/247540.KQ":
+				if kqFile != "" {
+					_, _ = w.Write(fixture(t, kqFile))
+					return
+				}
+				http.NotFound(w, r)
+			default:
+				w.WriteHeader(ksStatus)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		return newSource(t, srv.URL, 0).Search(context.Background(), "247540")
+	}
+
+	if rs, err := probe(t, http.StatusTooManyRequests, ""); !errors.Is(err, provider.ErrRateLimited) {
+		t.Errorf("rate limited: results = %+v, err = %v", rs, err)
+	}
+	if rs, err := probe(t, http.StatusNotFound, ""); err != nil || len(rs) != 0 {
+		t.Errorf("unknown code: results = %+v, err = %v", rs, err)
+	}
+	if rs, err := probe(t, http.StatusTooManyRequests, "chart_247540.KQ_1d.json"); err != nil || len(rs) != 1 {
+		t.Errorf("KOSPI probe failed, KOSDAQ matched: results = %+v, err = %v", rs, err)
+	}
+}
+
 func TestHistoryCandles(t *testing.T) {
 	srv, _ := fakeYahoo(t)
 	s, err := newSource(t, srv.URL, 0).History(context.Background(), provider.MustParseSymbol("005930.KS"), provider.Range1M, "")

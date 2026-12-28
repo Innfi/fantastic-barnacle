@@ -81,7 +81,7 @@ func (p *Provider) Name() string                        { return p.next.Name() }
 func (p *Provider) Capabilities() provider.Capabilities { return p.next.Capabilities() }
 
 func (p *Provider) Quote(ctx context.Context, sym provider.Symbol) (provider.Quote, error) {
-	if err := p.precheck(ctx, sym); err != nil {
+	if err := p.knownMissing(sym); err != nil {
 		return provider.Quote{}, err
 	}
 	q, stale, err := lookup(ctx, &p.sf, p.quotes, sym, "q:"+sym.String(), p.ttl.Quote, func(ctx context.Context) (provider.Quote, error) {
@@ -106,7 +106,7 @@ func (p *Provider) History(ctx context.Context, sym provider.Symbol, rng provide
 	if err != nil {
 		return provider.Series{}, err
 	}
-	if err := p.precheck(ctx, sym); err != nil {
+	if err := p.knownMissing(sym); err != nil {
 		return provider.Series{}, err
 	}
 	ttl := p.ttl.HistoryDaily
@@ -124,9 +124,6 @@ func (p *Provider) History(ctx context.Context, sym provider.Symbol, rng provide
 }
 
 func (p *Provider) Search(ctx context.Context, query string) ([]provider.SearchResult, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	key := strings.ToUpper(strings.TrimSpace(query))
 	rs, _, err := lookup(ctx, &p.sf, p.search, key, "s:"+key, p.ttl.Search, func(ctx context.Context) ([]provider.SearchResult, error) {
 		return p.next.Search(ctx, query)
@@ -135,8 +132,9 @@ func (p *Provider) Search(ctx context.Context, query string) ([]provider.SearchR
 }
 
 // lookup returns the fresh cached value for key, else fetches and caches it.
-// If the fetch fails with a retryable error, an expired entry is returned with
-// stale set.
+// If the fetch fails with a retryable error or ctx's deadline passes, an
+// expired entry is returned with stale set. A ctx that has already ended never
+// starts a fetch.
 //
 // Concurrent calls for sfKey share one fetch. It is detached from the caller's
 // cancellation so one client leaving doesn't fail the others (sources enforce
@@ -145,8 +143,31 @@ func lookup[K comparable, V any](
 	ctx context.Context, sf *singleflight.Group, c *cache.TTL[K, V], key K, sfKey string, ttl time.Duration,
 	fetch func(context.Context) (V, error),
 ) (v V, stale bool, err error) {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return v, false, ctx.Err() // caller is gone
+	}
 	if v, fresh, _ := c.Get(key); fresh {
 		return v, false, nil
+	}
+	v, err = fetchShared(ctx, sf, c, key, sfKey, ttl, fetch)
+	if err == nil {
+		return v, false, nil
+	}
+	if provider.Retryable(err) || errors.Is(err, context.DeadlineExceeded) {
+		if old, _, ok := c.Get(key); ok {
+			return old, true, nil
+		}
+	}
+	return v, false, err
+}
+
+// fetchShared is lookup's cache miss path.
+func fetchShared[K comparable, V any](
+	ctx context.Context, sf *singleflight.Group, c *cache.TTL[K, V], key K, sfKey string, ttl time.Duration,
+	fetch func(context.Context) (V, error),
+) (v V, err error) {
+	if err := ctx.Err(); err != nil {
+		return v, err
 	}
 	ch := sf.DoChan(sfKey, func() (any, error) {
 		v, err := fetch(context.WithoutCancel(ctx))
@@ -158,24 +179,17 @@ func lookup[K comparable, V any](
 	})
 	select {
 	case r := <-ch:
-		if r.Err == nil {
-			return r.Val.(V), false, nil
+		if r.Err != nil {
+			return v, r.Err
 		}
-		err = r.Err
+		return r.Val.(V), nil
 	case <-ctx.Done():
-		err = ctx.Err()
+		return v, ctx.Err()
 	}
-	if old, _, ok := c.Get(key); ok && provider.Retryable(err) {
-		return old, true, nil
-	}
-	return v, false, err
 }
 
-// precheck fails fast when the caller is gone or sym is known not to exist.
-func (p *Provider) precheck(ctx context.Context, sym provider.Symbol) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+// knownMissing returns the remembered error if sym is known not to exist.
+func (p *Provider) knownMissing(sym provider.Symbol) error {
 	if err, fresh, ok := p.missing.Get(sym); ok && fresh {
 		return err
 	}

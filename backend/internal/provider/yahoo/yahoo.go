@@ -165,30 +165,40 @@ func (s *Source) Search(ctx context.Context, query string) ([]provider.SearchRes
 	}
 
 	if bare && len(out) == 0 {
-		if r, ok := s.probeKR(ctx, code); ok {
-			out = append(out, r)
-		}
+		return s.probeKR(ctx, code)
 	}
 	return out, nil
 }
 
 // probeKR resolves a bare KRX code when search has no match: try KOSPI, then
 // KOSDAQ. A wrong suffix returns a junk 200, so chart() validation decides.
-func (s *Source) probeKR(ctx context.Context, code string) (provider.SearchResult, bool) {
+// If neither matches but a probe failed, that error is returned: the code may
+// exist, and an empty result would be cached.
+func (s *Source) probeKR(ctx context.Context, code string) ([]provider.SearchResult, error) {
+	var failed error
 	for _, m := range []provider.Market{provider.MarketKS, provider.MarketKQ} {
 		sym := provider.Symbol{Code: code, Market: m}
 		r, err := s.chart(ctx, sym, provider.Range5D, provider.Interval15m)
-		if err != nil || len(r.Timestamp) == 0 {
+		if err != nil {
+			if failed == nil && !errors.Is(err, provider.ErrNotFound) {
+				failed = err
+			}
 			continue
 		}
-		return provider.SearchResult{
+		if len(r.Timestamp) == 0 {
+			continue
+		}
+		return []provider.SearchResult{{
 			Symbol:   sym,
 			Name:     firstNonEmpty(r.Meta.LongName, r.Meta.ShortName, sym.String()),
 			Exchange: exchangeName(r.Meta.ExchangeName, r.Meta.FullExchangeName),
 			Type:     r.Meta.InstrumentType,
-		}, true
+		}}, nil
 	}
-	return provider.SearchResult{}, false
+	if failed != nil {
+		return nil, failed
+	}
+	return []provider.SearchResult{}, nil
 }
 
 // chart fetches and validates one chart result.

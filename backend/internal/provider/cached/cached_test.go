@@ -246,6 +246,35 @@ func TestNoStaleWithoutCacheOrForNonRetryable(t *testing.T) {
 	}
 }
 
+func TestStaleOnDeadline(t *testing.T) {
+	c, s, clk := setup(t)
+	syms := []provider.Symbol{aapl, ss, provider.MustParseSymbol("MSFT")}
+	for _, sym := range syms {
+		if _, err := c.Quote(context.Background(), sym); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clk.advance(time.Hour)
+	s.gate = make(chan struct{}) // upstream hangs
+	defer close(s.gate)
+	before := s.quotes.Load()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	// Limit 1: one symbol waits on upstream, the others are still queued.
+	for _, r := range provider.FetchQuotes(ctx, c, syms, 1) {
+		if r.Err != nil {
+			t.Errorf("%s: err = %v, want the stale copy", r.Symbol, r.Err)
+		}
+	}
+	if n := s.quotes.Load() - before; n > 1 {
+		t.Errorf("%d upstream calls, want 1: an expired context must not start fetches", n)
+	}
+	if _, err := c.Quote(ctx, zzzz); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("nothing cached: err = %v", err)
+	}
+}
+
 func TestNegativeCache(t *testing.T) {
 	c, s, clk := setup(t)
 	ctx := context.Background()
