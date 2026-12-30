@@ -426,6 +426,7 @@ func TestHTTPErrorMapping(t *testing.T) {
 		http.StatusInternalServerError: provider.ErrUpstream,
 		http.StatusUnauthorized:        provider.ErrUpstream,
 		http.StatusBadGateway:          provider.ErrUpstream,
+		http.StatusBadRequest:          provider.ErrUpstream, // our request was wrong, not the user's
 	}
 	for code, want := range tests {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -435,6 +436,9 @@ func TestHTTPErrorMapping(t *testing.T) {
 		srv.Close()
 		if !errors.Is(err, want) {
 			t.Errorf("HTTP %d: err = %v, want %v", code, err, want)
+		}
+		if errors.Is(err, provider.ErrInvalidArgument) {
+			t.Errorf("HTTP %d blames the caller, so its text would be shown to the client: %v", code, err)
 		}
 	}
 }

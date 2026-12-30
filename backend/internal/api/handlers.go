@@ -18,6 +18,9 @@ const (
 	MaxSymbols = 25
 	// fetchConcurrency caps upstream calls in flight per request.
 	fetchConcurrency = 5
+	// requestTimeout leaves time to answer, possibly with partial or stale
+	// results, before the server's 30s write timeout cuts the connection.
+	requestTimeout = 25 * time.Second
 )
 
 // Handlers serves the market data endpoints from a Provider (normally the
@@ -26,6 +29,9 @@ type Handlers struct {
 	p        provider.Provider
 	now      func() time.Time
 	marketAt func(time.Time) map[provider.Region]market.Status
+
+	// timeout bounds every request except streams.
+	timeout time.Duration
 
 	// Stream timing; defaults from DefaultStreamConfig. Set before serving.
 	Stream StreamConfig
@@ -42,7 +48,7 @@ func NewHandlers(p provider.Provider, now func() time.Time) *Handlers {
 	}
 	streams, closeStreams := context.WithCancel(context.Background())
 	return &Handlers{
-		p: p, now: now, marketAt: market.Snapshot, Stream: DefaultStreamConfig(),
+		p: p, now: now, marketAt: market.Snapshot, timeout: requestTimeout, Stream: DefaultStreamConfig(),
 		streams: streams, closeStreams: closeStreams,
 	}
 }
@@ -66,9 +72,6 @@ func (h *Handlers) quotes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, firstErr := h.fetchQuotes(r.Context(), syms)
-	if r.Context().Err() != nil {
-		return // client gone
-	}
 	if len(resp.Quotes) == 0 && firstErr != nil {
 		writeProviderError(w, firstErr)
 		return
@@ -210,8 +213,8 @@ func writeProviderError(w http.ResponseWriter, err error) {
 		return // client disconnected; nobody to answer
 	}
 	status := statusFor(err)
-	if status >= 500 {
-		slog.Warn("provider error", "status", status, "err", err)
+	if status == http.StatusInternalServerError {
+		slog.Error("unexpected error", "err", err) // upstream failures are logged by intercept.LogFailures
 	}
 	writeError(w, status, publicMessage(err))
 }

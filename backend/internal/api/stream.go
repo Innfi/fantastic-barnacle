@@ -118,9 +118,6 @@ func (h *Handlers) pushQuotes(ctx context.Context, sw *sseWriter, syms []provide
 		return false
 	}
 	if len(resp.Quotes) == 0 && firstErr != nil {
-		if statusFor(firstErr) >= 500 {
-			slog.Warn("stream: quote batch failed", "err", firstErr)
-		}
 		return sw.event("error", map[string]string{"message": publicMessage(firstErr)})
 	}
 	return sw.event("quotes", resp)

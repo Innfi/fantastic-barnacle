@@ -130,7 +130,7 @@ func (s *Source) Search(ctx context.Context, query string) ([]provider.SearchRes
 	}
 	var resp searchResponse
 	err := s.get(ctx, "/v1/finance/search?"+params.Encode(), &resp)
-	if errors.Is(err, provider.ErrInvalidArgument) {
+	if errors.Is(err, errBadRequest) {
 		err, resp = nil, searchResponse{} // e.g. Korean text: Yahoo says "Invalid Search Query"
 	}
 	if err != nil {

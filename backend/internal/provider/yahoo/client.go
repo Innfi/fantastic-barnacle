@@ -3,6 +3,7 @@ package yahoo
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -44,6 +45,11 @@ func (s *Source) chart(ctx context.Context, sym provider.Symbol, rng provider.Ra
 	return r, nil
 }
 
+// errBadRequest marks Yahoo's HTTP 400, on top of ErrUpstream. It is not
+// ErrInvalidArgument: arguments were validated before the call, and that
+// error's text is shown to clients.
+var errBadRequest = errors.New("yahoo HTTP 400")
+
 // get performs a GET with timeout and maps HTTP failures to sentinel errors.
 func (s *Source) get(ctx context.Context, pathAndQuery string, v any) error {
 	if err := ctx.Err(); err != nil {
@@ -83,7 +89,7 @@ func (s *Source) get(ctx context.Context, pathAndQuery string, v any) error {
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return fmt.Errorf("%w: yahoo HTTP 429", provider.ErrRateLimited)
 	case resp.StatusCode == http.StatusBadRequest:
-		return fmt.Errorf("%w: yahoo HTTP 400: %s", provider.ErrInvalidArgument, snippet(body))
+		return fmt.Errorf("%w: %w: %s", provider.ErrUpstream, errBadRequest, snippet(body))
 	default:
 		return fmt.Errorf("%w: yahoo HTTP %d: %s", provider.ErrUpstream, resp.StatusCode, snippet(body))
 	}

@@ -82,6 +82,8 @@ backend/
       testdata/               # recorded Yahoo responses
     cached/
       cached.go               # decorator: TTL cache + singleflight + stale-on-error
+    intercept/
+      intercept.go            # decorator: runs interceptors (failure logging) around every upstream call
     fallback/                 # DEFERRED, not implemented: decorator trying providers in order
     providertest/
       contract.go             # shared contract tests every provider must pass
@@ -143,6 +145,8 @@ handlers ──► Provider (interface)
                  ▲
           cached.Provider        TTL cache + singleflight + stale-on-error
                  ▲
+          intercept.New          failure logging, real upstream calls only
+                 ▲
           fallback.Provider      DEFERRED: [primary, secondary, ...]
                  ▲
      yahoo │ finnhub │ mock      concrete sources, built by factory
@@ -180,7 +184,7 @@ handlers ──► Provider (interface)
    Name() string
    Capabilities() Capabilities
    ```
-5. **Cross-cutting concerns live in decorators, not sources.** Caching, singleflight, stale-on-error and fallback wrap *any* `Provider`, so a new source gets them for free.
+5. **Cross-cutting concerns live in decorators, not sources.** Caching, singleflight, stale-on-error, failure logging and fallback wrap *any* `Provider`, so a new source gets them for free.
 
 **Factory / registry**
 
@@ -213,6 +217,7 @@ if cfg.FallbackProvider != "" {
 }
 source, err := registry.New(provider.Config{Name: cfg.Provider, Timeout: cfg.HTTPTimeout}, hc)
 // ...
+source = intercept.New(source, intercept.LogFailures(nil)) // below the cache: real upstream calls only
 p := cached.New(source, cached.DefaultTTLs().ForStreamInterval(cfg.StreamInterval), nil) // outermost: cache wraps everything
 handlers := api.NewHandlers(p, nil)
 ```
@@ -251,7 +256,7 @@ handlers := api.NewHandlers(p, nil)
 | GET | `/healthz` | Liveness |
 | GET | `/*` | Embedded frontend (SPA fallback to `index.html`) |
 
-Errors: JSON `{"error": "..."}` with proper status (400 bad input, 404 unknown symbol, 502 upstream failure).
+Errors: JSON `{"error": "..."}` with proper status (400 bad input, 404 unknown symbol, 502 upstream failure, 504 timeout). Every endpoint except the stream has a 25s deadline, so slow batches answer with partial or stale results before the 30s write timeout. Upstream error text is logged, never sent to clients.
 
 ### SSE stream (`/api/stream`)
 

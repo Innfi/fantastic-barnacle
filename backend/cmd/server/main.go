@@ -16,6 +16,7 @@ import (
 	"github.com/Innfi/fantastic-barnacle/backend/internal/config"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/cached"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/intercept"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/registry"
 	"github.com/Innfi/fantastic-barnacle/backend/web"
 )
@@ -41,6 +42,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	source = intercept.New(source, intercept.LogFailures(nil)) // below the cache: real upstream calls only
 	p := cached.New(source, cached.DefaultTTLs().ForStreamInterval(cfg.StreamInterval), nil)
 	handlers := api.NewHandlers(p, nil)
 	handlers.Stream.QuoteInterval = cfg.StreamInterval

@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -13,10 +14,10 @@ import (
 func NewRouter(h *Handlers, static http.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)
-	mux.HandleFunc("GET /api/quotes", h.quotes)
-	mux.HandleFunc("GET /api/history/{symbol}", h.history)
-	mux.HandleFunc("GET /api/insights", h.insights)
-	mux.HandleFunc("GET /api/search", h.search)
+	mux.HandleFunc("GET /api/quotes", h.withDeadline(h.quotes))
+	mux.HandleFunc("GET /api/history/{symbol}", h.withDeadline(h.history))
+	mux.HandleFunc("GET /api/insights", h.withDeadline(h.insights))
+	mux.HandleFunc("GET /api/search", h.withDeadline(h.search))
 	mux.HandleFunc("GET /api/stream", h.stream)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such endpoint")
@@ -24,6 +25,15 @@ func NewRouter(h *Handlers, static http.Handler) *http.ServeMux {
 	// "/" without a method: a "GET /" pattern would conflict with "/api/".
 	mux.Handle("/", readOnly(static))
 	return mux
+}
+
+// withDeadline ends the request context after h.timeout. Streams don't use it.
+func (h *Handlers) withDeadline(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
+		defer cancel()
+		next(w, r.WithContext(ctx))
+	}
 }
 
 func readOnly(next http.Handler) http.Handler {
