@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -26,19 +27,19 @@ type sseEvent struct {
 // switchableMarket lets a test flip open/closed state.
 type switchableMarket struct {
 	mu sync.Mutex
-	st marketSnapshot
+	st market.Snapshot
 }
 
 func (m *switchableMarket) set(us, kr bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.st = marketSnapshot{
+	m.st = market.Snapshot{
 		stock.RegionUS: {Open: us},
 		stock.RegionKR: {Open: kr},
 	}
 }
 
-func (m *switchableMarket) at(time.Time) map[stock.Region]market.Status {
+func (m *switchableMarket) at(time.Time) market.Snapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.st
@@ -324,10 +325,10 @@ func TestStreamSurvivesServerWriteTimeout(t *testing.T) {
 
 func TestRegionsOfIndices(t *testing.T) {
 	got := regionsOf([]stock.Symbol{stock.MustParseSymbol("^KS11"), stock.MustParseSymbol("^VIX")})
-	if !got[stock.RegionKR] || !got[stock.RegionUS] || len(got) != 2 {
+	if !slices.Contains(got, stock.RegionKR) || !slices.Contains(got, stock.RegionUS) || len(got) != 2 {
 		t.Errorf("regionsOf = %v", got)
 	}
-	if got := regionsOf([]stock.Symbol{stock.MustParseSymbol("^KQ11")}); got[stock.RegionUS] {
+	if got := regionsOf([]stock.Symbol{stock.MustParseSymbol("^KQ11")}); slices.Contains(got, stock.RegionUS) {
 		t.Errorf("^KQ11 counted as US: %v", got)
 	}
 }

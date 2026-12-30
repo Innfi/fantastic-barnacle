@@ -66,13 +66,40 @@ func At(r stock.Region, t time.Time) Status {
 	return Status{}
 }
 
-// Snapshot returns every region's status at t.
-func Snapshot(t time.Time) map[stock.Region]Status {
-	out := make(map[stock.Region]Status, len(Regions))
+// Snapshot is every region's status at one point in time.
+type Snapshot map[stock.Region]Status
+
+// SnapshotAt returns every region's status at t.
+func SnapshotAt(t time.Time) Snapshot {
+	out := make(Snapshot, len(Regions))
 	for _, r := range Regions {
 		out[r] = At(r, t)
 	}
 	return out
+}
+
+// SessionChanged reports whether any region opened or closed since prev.
+func (s Snapshot) SessionChanged(prev Snapshot) bool {
+	for _, r := range Regions {
+		if s[r].Open != prev[r].Open {
+			return true
+		}
+	}
+	return false
+}
+
+// JustClosed reports whether r was open in prev and is closed now.
+func (s Snapshot) JustClosed(prev Snapshot, r stock.Region) bool {
+	return prev[r].Open && !s[r].Open
+}
+
+// Calendar gives the market status at any time. SnapshotAt is the real one.
+type Calendar func(time.Time) Snapshot
+
+// PricesMoving reports whether prices seen at now can still change when they
+// trail the market by lag: r is open, or closed less than lag ago.
+func (c Calendar) PricesMoving(r stock.Region, now time.Time, lag time.Duration) bool {
+	return c(now)[r].Open || c(now.Add(-lag))[r].Open
 }
 
 // sessionOn returns the session bounds for the local calendar day, or ok=false

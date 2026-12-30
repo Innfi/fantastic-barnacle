@@ -92,8 +92,11 @@ backend/
   internal/cache/
     ttl.go                    # generic map + RWMutex + expiry
   internal/api/
-    handlers.go               # HTTP handlers, validation, JSON responses
-    stream.go                 # SSE handler: /api/stream
+    router.go                 # routes, request logging
+    handlers.go, insights.go  # endpoints: request → response body or error
+    respond.go                # JSON adapter: deadline, errors → status + public message
+    stream.go                 # /api/stream lifecycle: what to push and when
+    sse.go                    # Server-Sent Events wire format
   internal/market/
     hours.go                  # US / KRX open-closed by time + holiday list
     hours_test.go

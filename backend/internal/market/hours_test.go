@@ -92,7 +92,7 @@ func TestDSTUsesLocalWallClock(t *testing.T) {
 func TestSameInstantDifferentRegions(t *testing.T) {
 	// 2026-12-14 10:00 KST = 2026-12-13 20:00 ET (Sunday): KR open, US closed.
 	now := at(t, "Asia/Seoul", "2026-12-14 10:00")
-	snap := Snapshot(now)
+	snap := SnapshotAt(now)
 	if !snap[stock.RegionKR].Open || snap[stock.RegionUS].Open {
 		t.Fatalf("snapshot = %+v", snap)
 	}
@@ -110,5 +110,32 @@ func TestHolidayKeysAreWeekdays(t *testing.T) {
 				t.Errorf("%s: holiday %s falls on %s (list the observed weekday instead)", region, d, wd)
 			}
 		}
+	}
+}
+
+func TestPricesMoving(t *testing.T) {
+	cal := Calendar(SnapshotAt)
+	for now, want := range map[string]bool{
+		"2026-12-11 08:59": false, // before the open
+		"2026-12-11 09:00": true,
+		"2026-12-11 15:29": true,
+		"2026-12-11 15:54": true, // closed 24 minutes ago
+		"2026-12-11 15:55": false,
+		"2026-12-12 10:00": false, // Saturday
+	} {
+		if got := cal.PricesMoving(stock.RegionKR, at(t, "Asia/Seoul", now), 25*time.Minute); got != want {
+			t.Errorf("PricesMoving at %s KST = %v, want %v", now, got, want)
+		}
+	}
+}
+
+func TestSnapshotTransitions(t *testing.T) {
+	open := SnapshotAt(at(t, "Asia/Seoul", "2026-12-11 15:29"))
+	closed := SnapshotAt(at(t, "Asia/Seoul", "2026-12-11 15:30"))
+	if !closed.SessionChanged(open) || closed.SessionChanged(closed) {
+		t.Error("SessionChanged wrong")
+	}
+	if !closed.JustClosed(open, stock.RegionKR) || open.JustClosed(closed, stock.RegionKR) || closed.JustClosed(open, stock.RegionUS) {
+		t.Error("JustClosed wrong")
 	}
 }

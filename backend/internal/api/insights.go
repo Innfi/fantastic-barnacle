@@ -16,19 +16,17 @@ type InsightsResponse struct {
 	Errors   map[string]string  `json:"errors"`
 }
 
-func (h *Handlers) insights(w http.ResponseWriter, r *http.Request) {
+func (h *Handlers) insights(r *http.Request) (any, error) {
 	syms, err := parseSymbolList(r.URL.Query().Get("symbols"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, err
 	}
 
 	results := provider.FetchHistories(r.Context(), h.p, analysis.WithBenchmarks(syms), stock.Range1Y, stock.Interval1d)
 	history, errs, firstErr := splitResults(results)
 	resp := InsightsResponse{AsOf: h.now().Unix(), Insights: analysis.Insights(syms, history), Errors: errs}
 	if len(resp.Insights) == 0 && firstErr != nil {
-		writeProviderError(w, firstErr)
-		return
+		return nil, firstErr
 	}
-	writeJSON(w, http.StatusOK, resp)
+	return resp, nil
 }

@@ -2,13 +2,10 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
-	"github.com/Innfi/fantastic-barnacle/backend/internal/market"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
@@ -32,8 +29,6 @@ func DefaultStreamConfig() StreamConfig {
 	}
 }
 
-type marketSnapshot = map[stock.Region]market.Status
-
 // stream serves GET /api/stream?symbols=... as Server-Sent Events.
 //
 // Events: "market" (open/closed per region), "quotes" (QuotesResponse),
@@ -43,26 +38,14 @@ type marketSnapshot = map[stock.Region]market.Status
 func (h *Handlers) stream(w http.ResponseWriter, r *http.Request) {
 	syms, err := parseSymbolList(r.URL.Query().Get("symbols"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respondError(w, err)
 		return
 	}
-
-	rc := http.NewResponseController(w)
-	// The server's WriteTimeout would kill a long-lived stream; lift it for
-	// this response only. ErrNotSupported (e.g. test recorders) is harmless.
-	_ = rc.SetWriteDeadline(time.Time{})
-
-	hdr := w.Header()
-	hdr.Set("Content-Type", "text/event-stream")
-	hdr.Set("Cache-Control", "no-cache")
-	hdr.Set("Connection", "keep-alive")
-	hdr.Set("X-Accel-Buffering", "no") // disable buffering if ever behind a proxy
-	w.WriteHeader(http.StatusOK)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	defer context.AfterFunc(h.streams, cancel)() // server shutting down
-	sw := &sseWriter{w: w, rc: rc}
+	sw := startSSE(w)
 	cfg := h.Stream
 	regions := regionsOf(syms)
 	status := h.marketAt(h.now())
@@ -90,13 +73,14 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request) {
 
 		case <-marketTick.C:
 			next := h.marketAt(h.now())
-			if openChanged(status, next) {
+			if next.SessionChanged(status) {
 				if !sw.event("market", next) {
 					return
 				}
 				// A subscribed market just closed: push right away. Later ticks
 				// pick up a delayed closing price (see quotesMoving).
-				if justClosed(status, next, regions) && !h.pushQuotes(ctx, sw, syms) {
+				closed := slices.ContainsFunc(regions, func(r stock.Region) bool { return next.JustClosed(status, r) })
+				if closed && !h.pushQuotes(ctx, sw, syms) {
 					return
 				}
 			}
@@ -123,70 +107,22 @@ func (h *Handlers) pushQuotes(ctx context.Context, sw *sseWriter, syms []stock.S
 	return sw.event("quotes", resp)
 }
 
-// quotesMoving reports whether prices in regions can still change: a market is
-// open, or closed so recently that a delayed source has yet to show the close.
-func (h *Handlers) quotesMoving(regions map[stock.Region]bool) bool {
+// quotesMoving reports whether the source's quotes for any of regions can still
+// change, given how far they trail the market.
+func (h *Handlers) quotesMoving(regions []stock.Region) bool {
 	now, delay := h.now(), h.p.Capabilities().QuoteDelay
-	open := h.marketAt(now)
-	for r := range regions {
-		if open[r].Open || h.marketAt(now.Add(-delay[r] - h.Stream.CloseMargin))[r].Open {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(regions, func(r stock.Region) bool {
+		return h.marketAt.PricesMoving(r, now, delay[r]+h.Stream.CloseMargin)
+	})
 }
 
-func regionsOf(syms []stock.Symbol) map[stock.Region]bool {
-	out := map[stock.Region]bool{}
+// regionsOf lists the distinct regions of syms.
+func regionsOf(syms []stock.Symbol) []stock.Region {
+	var out []stock.Region
 	for _, s := range syms {
-		out[s.Region()] = true
+		if r := s.Region(); !slices.Contains(out, r) {
+			out = append(out, r)
+		}
 	}
 	return out
-}
-
-func openChanged(a, b marketSnapshot) bool {
-	for _, r := range market.Regions {
-		if a[r].Open != b[r].Open {
-			return true
-		}
-	}
-	return false
-}
-
-func justClosed(before, after marketSnapshot, regions map[stock.Region]bool) bool {
-	for r := range regions {
-		if before[r].Open && !after[r].Open {
-			return true
-		}
-	}
-	return false
-}
-
-// sseWriter writes SSE frames and flushes each. Methods return false once a
-// write fails (client gone).
-type sseWriter struct {
-	w  http.ResponseWriter
-	rc *http.ResponseController
-}
-
-func (s *sseWriter) event(name string, v any) bool {
-	data, err := json.Marshal(v)
-	if err != nil {
-		slog.Error("stream: marshal event", "event", name, "err", err)
-		return false
-	}
-	return s.write(fmt.Sprintf("event: %s\ndata: %s\n\n", name, data))
-}
-
-func (s *sseWriter) comment(text string) bool { return s.write(": " + text + "\n\n") }
-
-func (s *sseWriter) retry(d time.Duration) bool {
-	return s.write(fmt.Sprintf("retry: %d\n\n", d.Milliseconds()))
-}
-
-func (s *sseWriter) write(frame string) bool {
-	if _, err := s.w.Write([]byte(frame)); err != nil {
-		return false
-	}
-	return s.rc.Flush() == nil
 }
