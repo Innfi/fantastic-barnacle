@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 const name = "mock"
@@ -27,18 +28,18 @@ type entry struct {
 }
 
 // Fake data only. Real company names are used so the UI looks realistic.
-var universe = map[provider.Symbol]entry{
-	provider.MustParseSymbol("AAPL"):      {"Apple Inc.", "NASDAQ", "EQUITY", 231.40, 48_000_000},
-	provider.MustParseSymbol("MSFT"):      {"Microsoft Corp.", "NASDAQ", "EQUITY", 428.15, 20_000_000},
-	provider.MustParseSymbol("NVDA"):      {"NVIDIA Corp.", "NASDAQ", "EQUITY", 138.72, 230_000_000},
-	provider.MustParseSymbol("SPY"):       {"SPDR S&P 500 ETF", "NYSE Arca", "ETF", 590.10, 45_000_000},
-	provider.MustParseSymbol("005930.KS"): {"Samsung Electronics", "KOSPI", "EQUITY", 71300, 14_000_000},
-	provider.MustParseSymbol("000660.KS"): {"SK hynix", "KOSPI", "EQUITY", 182400, 3_000_000},
-	provider.MustParseSymbol("999990.KQ"): {"Mock KOSDAQ Corp.", "KOSDAQ", "EQUITY", 15250, 800_000},
-	provider.MustParseSymbol("^GSPC"):     {"S&P 500", "S&P", "INDEX", 6050.25, 2_800_000_000},
-	provider.MustParseSymbol("^VIX"):      {"CBOE Volatility Index", "Cboe", "INDEX", 17.40, 0}, // no volume, like Yahoo
-	provider.MustParseSymbol("^KS11"):     {"KOSPI Composite Index", "KOSPI", "INDEX", 2480.12, 450_000},
-	provider.MustParseSymbol("^KQ11"):     {"KOSDAQ Composite Index", "KOSDAQ", "INDEX", 690.55, 900_000},
+var universe = map[stock.Symbol]entry{
+	stock.MustParseSymbol("AAPL"):      {"Apple Inc.", "NASDAQ", "EQUITY", 231.40, 48_000_000},
+	stock.MustParseSymbol("MSFT"):      {"Microsoft Corp.", "NASDAQ", "EQUITY", 428.15, 20_000_000},
+	stock.MustParseSymbol("NVDA"):      {"NVIDIA Corp.", "NASDAQ", "EQUITY", 138.72, 230_000_000},
+	stock.MustParseSymbol("SPY"):       {"SPDR S&P 500 ETF", "NYSE Arca", "ETF", 590.10, 45_000_000},
+	stock.MustParseSymbol("005930.KS"): {"Samsung Electronics", "KOSPI", "EQUITY", 71300, 14_000_000},
+	stock.MustParseSymbol("000660.KS"): {"SK hynix", "KOSPI", "EQUITY", 182400, 3_000_000},
+	stock.MustParseSymbol("999990.KQ"): {"Mock KOSDAQ Corp.", "KOSDAQ", "EQUITY", 15250, 800_000},
+	stock.MustParseSymbol("^GSPC"):     {"S&P 500", "S&P", "INDEX", 6050.25, 2_800_000_000},
+	stock.MustParseSymbol("^VIX"):      {"CBOE Volatility Index", "Cboe", "INDEX", 17.40, 0}, // no volume, like Yahoo
+	stock.MustParseSymbol("^KS11"):     {"KOSPI Composite Index", "KOSPI", "INDEX", 2480.12, 450_000},
+	stock.MustParseSymbol("^KQ11"):     {"KOSDAQ Composite Index", "KOSDAQ", "INDEX", 690.55, 900_000},
 }
 
 // Source is the mock provider.
@@ -58,26 +59,26 @@ func (s *Source) Name() string { return name }
 
 func (s *Source) Capabilities() provider.Capabilities {
 	return provider.Capabilities{
-		Markets:   []provider.Market{provider.MarketUS, provider.MarketKS, provider.MarketKQ, provider.MarketIX},
-		Intervals: provider.AllIntervals,
+		Markets:   []stock.Market{stock.MarketUS, stock.MarketKS, stock.MarketKQ, stock.MarketIX},
+		Intervals: stock.AllIntervals,
 		Search:    true,
 	}
 }
 
-func (s *Source) Quote(ctx context.Context, sym provider.Symbol) (provider.Quote, error) {
+func (s *Source) Quote(ctx context.Context, sym stock.Symbol) (stock.Quote, error) {
 	e, err := s.lookup(ctx, sym)
 	if err != nil {
-		return provider.Quote{}, err
+		return stock.Quote{}, err
 	}
 	now := s.now()
 	price := s.priceAt(sym, e, now)
 	prev := roundPrice(sym, e.base)
-	day := s.series(sym, e, provider.Range1D, provider.Interval5m, now)
+	day := s.series(sym, e, stock.Range1D, stock.Interval5m, now)
 	hi, lo := price, price
 	for _, c := range day {
 		hi, lo = math.Max(hi, c.High), math.Min(lo, c.Low)
 	}
-	return provider.Quote{
+	return stock.Quote{
 		Symbol:        sym,
 		Name:          e.name,
 		Exchange:      e.exchange,
@@ -94,16 +95,16 @@ func (s *Source) Quote(ctx context.Context, sym provider.Symbol) (provider.Quote
 	}, nil
 }
 
-func (s *Source) History(ctx context.Context, sym provider.Symbol, rng provider.Range, iv provider.Interval) (provider.Series, error) {
-	iv, err := provider.ValidateRange(rng, iv)
+func (s *Source) History(ctx context.Context, sym stock.Symbol, rng stock.Range, iv stock.Interval) (stock.Series, error) {
+	iv, err := stock.ValidateRange(rng, iv)
 	if err != nil {
-		return provider.Series{}, err
+		return stock.Series{}, err
 	}
 	e, err := s.lookup(ctx, sym)
 	if err != nil {
-		return provider.Series{}, err
+		return stock.Series{}, err
 	}
-	return provider.Series{
+	return stock.Series{
 		Symbol:   sym,
 		Currency: currency(sym),
 		Range:    rng,
@@ -113,30 +114,30 @@ func (s *Source) History(ctx context.Context, sym provider.Symbol, rng provider.
 	}, nil
 }
 
-func (s *Source) Search(ctx context.Context, query string) ([]provider.SearchResult, error) {
+func (s *Source) Search(ctx context.Context, query string) ([]stock.SearchResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	q := strings.ToUpper(strings.TrimSpace(query))
 	if q == "" {
-		return nil, fmt.Errorf("%w: empty query", provider.ErrInvalidArgument)
+		return nil, fmt.Errorf("%w: empty query", stock.ErrInvalidArgument)
 	}
-	bare := provider.IsBareKRCode(q)
-	var out []provider.SearchResult
+	bare := stock.IsBareKRCode(q)
+	var out []stock.SearchResult
 	for sym, e := range universe {
 		match := strings.Contains(sym.String(), q) || strings.Contains(strings.ToUpper(e.name), q)
 		if bare {
-			match = sym.Region() == provider.RegionKR && sym.Code == q
+			match = sym.Region() == stock.RegionKR && sym.Code == q
 		}
 		if match {
-			out = append(out, provider.SearchResult{Symbol: sym, Name: e.name, Exchange: e.exchange, Type: e.typ})
+			out = append(out, stock.SearchResult{Symbol: sym, Name: e.name, Exchange: e.exchange, Type: e.typ})
 		}
 	}
 	sortResults(out)
 	return out, nil
 }
 
-func (s *Source) lookup(ctx context.Context, sym provider.Symbol) (entry, error) {
+func (s *Source) lookup(ctx context.Context, sym stock.Symbol) (entry, error) {
 	if err := ctx.Err(); err != nil {
 		return entry{}, err
 	}
@@ -148,7 +149,7 @@ func (s *Source) lookup(ctx context.Context, sym provider.Symbol) (entry, error)
 }
 
 // priceAt drifts within about ±3% of base, changing once a minute.
-func (s *Source) priceAt(sym provider.Symbol, e entry, t time.Time) float64 {
+func (s *Source) priceAt(sym stock.Symbol, e entry, t time.Time) float64 {
 	phase := float64(seed(sym.String())%1000) / 1000 * 2 * math.Pi
 	minutes := float64(t.Unix() / 60)
 	drift := 0.02*math.Sin(minutes/90+phase) + 0.01*math.Sin(minutes/7+phase*2)
@@ -156,7 +157,7 @@ func (s *Source) priceAt(sym provider.Symbol, e entry, t time.Time) float64 {
 }
 
 // series generates candles ending at now whose last close equals the current price.
-func (s *Source) series(sym provider.Symbol, e entry, rng provider.Range, iv provider.Interval, now time.Time) []provider.Candle {
+func (s *Source) series(sym stock.Symbol, e entry, rng stock.Range, iv stock.Interval, now time.Time) []stock.Candle {
 	n := candleCount(rng, iv)
 	step := iv.Duration()
 	end := now.Truncate(step)
@@ -169,7 +170,7 @@ func (s *Source) series(sym provider.Symbol, e entry, rng provider.Range, iv pro
 		closes[i-1] = closes[i] / (1 + (rnd.Float64()-0.5)*2*vol)
 	}
 
-	out := make([]provider.Candle, n)
+	out := make([]stock.Candle, n)
 	for i, c := range closes {
 		o := c * (1 + (rnd.Float64()-0.5)*vol)
 		if i > 0 {
@@ -181,7 +182,7 @@ func (s *Source) series(sym provider.Symbol, e entry, rng provider.Range, iv pro
 		if !iv.Intraday() {
 			perCandle = float64(e.volume) * step.Hours() / 24
 		}
-		out[i] = provider.Candle{
+		out[i] = stock.Candle{
 			Time:   end.Add(-time.Duration(n-1-i) * step).Unix(),
 			Open:   roundPrice(sym, o),
 			High:   roundPrice(sym, hi),
@@ -197,31 +198,31 @@ func (s *Source) series(sym provider.Symbol, e entry, rng provider.Range, iv pro
 
 // candleCount approximates the number of bars Yahoo returns (390 trading
 // minutes per day applies to both NYSE and KRX).
-func candleCount(rng provider.Range, iv provider.Interval) int {
-	days := map[provider.Range]int{
-		provider.Range1D: 1, provider.Range5D: 5, provider.Range1M: 21,
-		provider.Range6M: 126, provider.Range1Y: 252, provider.Range5Y: 1260,
+func candleCount(rng stock.Range, iv stock.Interval) int {
+	days := map[stock.Range]int{
+		stock.Range1D: 1, stock.Range5D: 5, stock.Range1M: 21,
+		stock.Range6M: 126, stock.Range1Y: 252, stock.Range5Y: 1260,
 	}[rng]
 	switch {
 	case iv.Intraday():
 		return days * 390 / int(iv.Duration().Minutes())
-	case iv == provider.Interval1wk:
+	case iv == stock.Interval1wk:
 		return max(days/5, 1)
 	default:
 		return days
 	}
 }
 
-func currency(sym provider.Symbol) string {
-	if sym.Region() == provider.RegionKR {
+func currency(sym stock.Symbol) string {
+	if sym.Region() == stock.RegionKR {
 		return "KRW"
 	}
 	return "USD"
 }
 
 // roundPrice: KRW stocks in whole won; USD and all index points to 2 decimals.
-func roundPrice(sym provider.Symbol, v float64) float64 {
-	if sym.Region() == provider.RegionKR && !sym.IsIndex() {
+func roundPrice(sym stock.Symbol, v float64) float64 {
+	if sym.Region() == stock.RegionKR && !sym.IsIndex() {
 		return math.Round(v)
 	}
 	return math.Round(v*100) / 100
@@ -233,8 +234,8 @@ func seed(s string) uint64 {
 	return h.Sum64()
 }
 
-func sortResults(rs []provider.SearchResult) {
-	slices.SortFunc(rs, func(a, b provider.SearchResult) int {
+func sortResults(rs []stock.SearchResult) {
+	slices.SortFunc(rs, func(a, b stock.SearchResult) int {
 		return strings.Compare(a.Symbol.String(), b.Symbol.String())
 	})
 }

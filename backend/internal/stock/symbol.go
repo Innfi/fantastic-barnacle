@@ -1,4 +1,4 @@
-package provider
+package stock
 
 import (
 	"fmt"
@@ -76,7 +76,7 @@ var (
 
 // ParseSymbol parses a canonical symbol string, case-insensitively.
 // Bare Korean codes ("005930") are rejected: they are ambiguous between KOSPI
-// and KOSDAQ and must be resolved through Provider.Search first.
+// and KOSDAQ and must be resolved through provider.Provider.Search first.
 func ParseSymbol(s string) (Symbol, error) {
 	s = strings.ToUpper(strings.TrimSpace(s))
 	if strings.HasPrefix(s, "^") {

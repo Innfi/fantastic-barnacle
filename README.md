@@ -114,6 +114,7 @@ Vite proxies `/api` to the backend, so the browser sees one origin and the live 
 ```
 backend/                Go server (stdlib net/http)
   cmd/server/           entry point: config, wiring, graceful shutdown
+  internal/stock/       domain types: symbols, quotes, candles
   internal/provider/    data source interface; yahoo/, mock/, cached/ (TTL + singleflight + stale-on-error)
   internal/api/         REST handlers and the /api/stream SSE endpoint
   internal/analysis/    comparison metrics from daily candles (pure functions)

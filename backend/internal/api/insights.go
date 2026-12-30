@@ -5,6 +5,7 @@ import (
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/analysis"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 // InsightsResponse is the body of GET /api/insights. Errors may also name a
@@ -22,7 +23,7 @@ func (h *Handlers) insights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	results := provider.FetchHistories(r.Context(), h.p, analysis.WithBenchmarks(syms), provider.Range1Y, provider.Interval1d, fetchConcurrency)
+	results := provider.FetchHistories(r.Context(), h.p, analysis.WithBenchmarks(syms), stock.Range1Y, stock.Interval1d, fetchConcurrency)
 	history, errs, firstErr := splitResults(results)
 	resp := InsightsResponse{AsOf: h.now().Unix(), Insights: analysis.Insights(syms, history), Errors: errs}
 	if len(resp.Insights) == 0 && firstErr != nil {

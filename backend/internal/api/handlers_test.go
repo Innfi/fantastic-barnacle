@@ -12,6 +12,7 @@ import (
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/mock"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 var testNow = time.Date(2026, 12, 11, 1, 0, 0, 0, time.UTC)
@@ -22,13 +23,13 @@ type failing struct {
 	err error
 }
 
-func (f failing) Quote(context.Context, provider.Symbol) (provider.Quote, error) {
-	return provider.Quote{}, f.err
+func (f failing) Quote(context.Context, stock.Symbol) (stock.Quote, error) {
+	return stock.Quote{}, f.err
 }
-func (f failing) History(context.Context, provider.Symbol, provider.Range, provider.Interval) (provider.Series, error) {
-	return provider.Series{}, f.err
+func (f failing) History(context.Context, stock.Symbol, stock.Range, stock.Interval) (stock.Series, error) {
+	return stock.Series{}, f.err
 }
-func (f failing) Search(context.Context, string) ([]provider.SearchResult, error) { return nil, f.err }
+func (f failing) Search(context.Context, string) ([]stock.SearchResult, error) { return nil, f.err }
 
 func router(p provider.Provider) http.Handler {
 	return NewRouter(NewHandlers(p, func() time.Time { return testNow }), http.NotFoundHandler())
@@ -111,13 +112,13 @@ func TestHistory(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
-	s := decode[provider.Series](t, rec.Body.Bytes())
-	if s.Symbol.String() != "005930.KS" || s.Range != provider.Range1Y || s.Interval != provider.Interval1wk || len(s.Candles) == 0 {
+	s := decode[stock.Series](t, rec.Body.Bytes())
+	if s.Symbol.String() != "005930.KS" || s.Range != stock.Range1Y || s.Interval != stock.Interval1wk || len(s.Candles) == 0 {
 		t.Fatalf("series header = %s %s %s, %d candles", s.Symbol, s.Range, s.Interval, len(s.Candles))
 	}
 
 	rec = serve(h, http.MethodGet, "/api/history/AAPL")
-	if s := decode[provider.Series](t, rec.Body.Bytes()); rec.Code != 200 || s.Range != provider.Range1M || s.Interval != provider.Interval1d {
+	if s := decode[stock.Series](t, rec.Body.Bytes()); rec.Code != 200 || s.Range != stock.Range1M || s.Interval != stock.Interval1d {
 		t.Fatalf("default range: %d %s/%s", rec.Code, s.Range, s.Interval)
 	}
 
@@ -140,7 +141,7 @@ func TestSearch(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
-	body := decode[struct{ Results []provider.SearchResult }](t, rec.Body.Bytes())
+	body := decode[struct{ Results []stock.SearchResult }](t, rec.Body.Bytes())
 	if len(body.Results) != 1 || body.Results[0].Symbol.String() != "005930.KS" {
 		t.Fatalf("results = %+v", body.Results)
 	}
@@ -157,14 +158,14 @@ func TestSearch(t *testing.T) {
 
 func TestStatusFor(t *testing.T) {
 	cases := map[error]int{
-		provider.ErrInvalidSymbol:   400,
-		provider.ErrInvalidArgument: 400,
-		provider.ErrNotFound:        404,
-		provider.ErrUnsupported:     501,
-		provider.ErrRateLimited:     503,
-		provider.ErrUpstream:        502,
-		context.DeadlineExceeded:    504,
-		errors.New("other"):         500,
+		stock.ErrInvalidSymbol:   400,
+		stock.ErrInvalidArgument: 400,
+		provider.ErrNotFound:     404,
+		provider.ErrUnsupported:  501,
+		provider.ErrRateLimited:  503,
+		provider.ErrUpstream:     502,
+		context.DeadlineExceeded: 504,
+		errors.New("other"):      500,
 	}
 	for err, want := range cases {
 		if got := statusFor(fmt.Errorf("wrapped: %w", err)); got != want {

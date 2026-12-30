@@ -1,4 +1,4 @@
-// Wire types mirroring backend/internal/provider and internal/api JSON.
+// Wire types mirroring backend/internal/stock and internal/api JSON.
 
 /** Canonical symbol: `AAPL`, `005930.KS`, `<code>.KQ`. */
 export type Symbol = string

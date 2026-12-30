@@ -35,7 +35,7 @@ Quotes are derived from the chart endpoint's `meta` (`regularMarketPrice`, `prev
 | KOSDAQ | `.KQ` | `<6-digit code>.KQ` |
 | Index | `^` prefix, fixed list | `^GSPC` (S&P 500), `^VIX`, `^KS11` (KOSPI), `^KQ11` (KOSDAQ) |
 
-Indices use `Market` `IX`; their trading-hours region comes from `provider.SupportedIndices` (`Symbol.Region()`; `^GSPC`/`^VIX` → US, `^KS11`/`^KQ11` → KR). The list is fixed because every symbol needs known hours: other `^` symbols (`^N225`, `^KS200`) are rejected. The frontend mirrors the list (`INDICES` in `types/stock.ts`), shows index values as points without a currency sign, and hides the volume pane when a series has no volume (VIX). VIX is calculated ~03:15–16:15 ET but updates only in regular US hours.
+Indices use `Market` `IX`; their trading-hours region comes from `stock.SupportedIndices` (`Symbol.Region()`; `^GSPC`/`^VIX` → US, `^KS11`/`^KQ11` → KR). The list is fixed because every symbol needs known hours: other `^` symbols (`^N225`, `^KS200`) are rejected. The frontend mirrors the list (`INDICES` in `types/stock.ts`), shows index values as points without a currency sign, and hides the volume pane when a series has no volume (VIX). VIX is calculated ~03:15–16:15 ET but updates only in regular US hours.
 
 Bare 6-digit Korean codes (e.g. `005930`) are resolved via Yahoo search (returns the correct `.KS`/`.KQ` listing); only if search has no match does the source probe the chart endpoint `.KS` then `.KQ`. Resolution happens only in `Provider.Search`; every other call takes strict canonical symbols (`ParseSymbol` rejects bare codes).
 
@@ -63,10 +63,12 @@ backend/
   go.mod
   cmd/server/main.go          # config, wiring, routes, listen
   internal/config/            # env → Config, validated
-  internal/provider/
-    provider.go               # Provider interface, domain types, sentinel errors
-    symbol.go                 # canonical symbol type + parsing
+  internal/stock/             # domain vocabulary, no I/O; imports no other internal package
+    stock.go                  # Quote, Candle, Series, SearchResult, bad-input errors
+    symbol.go                 # canonical symbol type + parsing, markets, regions, indices
     timeframe.go              # Range / Interval whitelist + defaults
+  internal/provider/
+    provider.go               # Provider interface, capabilities, source errors
     batch.go                  # FetchQuotes / FetchHistories: bounded-concurrency batches
     factory.go                # Config + Factory types
     registry/
@@ -101,6 +103,8 @@ backend/
 ```
 
 ### Provider interface
+
+Unqualified domain types here and below (`Symbol`, `Quote`, `Range`, ...) are in `internal/stock`.
 
 ```go
 type Provider interface {

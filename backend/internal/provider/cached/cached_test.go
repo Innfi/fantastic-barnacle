@@ -12,6 +12,7 @@ import (
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/mock"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/providertest"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 type clock struct {
@@ -55,24 +56,24 @@ func (s *spy) wait(ctx context.Context) {
 	}
 }
 
-func (s *spy) Quote(ctx context.Context, sym provider.Symbol) (provider.Quote, error) {
+func (s *spy) Quote(ctx context.Context, sym stock.Symbol) (stock.Quote, error) {
 	s.quotes.Add(1)
 	s.wait(ctx)
 	if err := s.err(); err != nil {
-		return provider.Quote{}, err
+		return stock.Quote{}, err
 	}
 	return s.Provider.Quote(ctx, sym)
 }
 
-func (s *spy) History(ctx context.Context, sym provider.Symbol, rng provider.Range, iv provider.Interval) (provider.Series, error) {
+func (s *spy) History(ctx context.Context, sym stock.Symbol, rng stock.Range, iv stock.Interval) (stock.Series, error) {
 	s.history.Add(1)
 	if err := s.err(); err != nil {
-		return provider.Series{}, err
+		return stock.Series{}, err
 	}
 	return s.Provider.History(ctx, sym, rng, iv)
 }
 
-func (s *spy) Search(ctx context.Context, q string) ([]provider.SearchResult, error) {
+func (s *spy) Search(ctx context.Context, q string) ([]stock.SearchResult, error) {
 	s.search.Add(1)
 	if err := s.err(); err != nil {
 		return nil, err
@@ -83,23 +84,23 @@ func (s *spy) Search(ctx context.Context, q string) ([]provider.SearchResult, er
 // bothSpy additionally implements QuoteWithSeries.
 type bothSpy struct{ *spy }
 
-func (b bothSpy) QuoteAndSeries(ctx context.Context, sym provider.Symbol) (provider.Quote, provider.Series, error) {
+func (b bothSpy) QuoteAndSeries(ctx context.Context, sym stock.Symbol) (stock.Quote, stock.Series, error) {
 	b.both.Add(1)
 	if err := b.err(); err != nil {
-		return provider.Quote{}, provider.Series{}, err
+		return stock.Quote{}, stock.Series{}, err
 	}
 	q, err := b.Provider.Quote(ctx, sym)
 	if err != nil {
-		return q, provider.Series{}, err
+		return q, stock.Series{}, err
 	}
-	s, err := b.Provider.History(ctx, sym, provider.Range1D, provider.Interval5m)
+	s, err := b.Provider.History(ctx, sym, stock.Range1D, stock.Interval5m)
 	return q, s, err
 }
 
 var (
-	aapl = provider.MustParseSymbol("AAPL")
-	ss   = provider.MustParseSymbol("005930.KS")
-	zzzz = provider.MustParseSymbol("ZZZZ")
+	aapl = stock.MustParseSymbol("AAPL")
+	ss   = stock.MustParseSymbol("005930.KS")
+	zzzz = stock.MustParseSymbol("ZZZZ")
 )
 
 func setup(t *testing.T) (*Provider, *spy, *clock) {
@@ -120,7 +121,7 @@ func setErr(s *spy, err error) {
 func TestContractThroughCache(t *testing.T) {
 	clk := &clock{t: time.Date(2026, 12, 11, 1, 0, 0, 0, time.UTC)}
 	providertest.Run(t, New(mock.NewWithClock(clk.now), DefaultTTLs(), clk.now), providertest.Fixture{
-		Known:        []provider.Symbol{aapl, ss},
+		Known:        []stock.Symbol{aapl, ss},
 		Unknown:      zzzz,
 		SearchQuery:  "samsung",
 		SearchExpect: ss,
@@ -203,7 +204,7 @@ func TestStaleOnUpstreamError(t *testing.T) {
 	ctx := context.Background()
 
 	fresh, _ := c.Quote(ctx, aapl)
-	_, _ = c.History(ctx, aapl, provider.Range1M, "")
+	_, _ = c.History(ctx, aapl, stock.Range1M, "")
 	_, _ = c.Search(ctx, "apple")
 	clk.advance(time.Hour)
 	setErr(s, fmt.Errorf("%w: boom", provider.ErrUpstream))
@@ -212,7 +213,7 @@ func TestStaleOnUpstreamError(t *testing.T) {
 	if err != nil || !q.Stale || q.Price != fresh.Price {
 		t.Fatalf("quote = %+v, %v; want stale copy", q, err)
 	}
-	h, err := c.History(ctx, aapl, provider.Range1M, provider.Interval1d)
+	h, err := c.History(ctx, aapl, stock.Range1M, stock.Interval1d)
 	if err != nil || !h.Stale {
 		t.Fatalf("history stale = %v, %v", h.Stale, err)
 	}
@@ -240,15 +241,15 @@ func TestNoStaleWithoutCacheOrForNonRetryable(t *testing.T) {
 	setErr(s, nil)
 	_, _ = c.Quote(ctx, ss)
 	clk.advance(time.Hour)
-	setErr(s, provider.ErrInvalidArgument)
-	if _, err := c.Quote(ctx, ss); !errors.Is(err, provider.ErrInvalidArgument) {
+	setErr(s, stock.ErrInvalidArgument)
+	if _, err := c.Quote(ctx, ss); !errors.Is(err, stock.ErrInvalidArgument) {
 		t.Fatalf("non-retryable err = %v, want it returned, not stale data", err)
 	}
 }
 
 func TestStaleOnDeadline(t *testing.T) {
 	c, s, clk := setup(t)
-	syms := []provider.Symbol{aapl, ss, provider.MustParseSymbol("MSFT")}
+	syms := []stock.Symbol{aapl, ss, stock.MustParseSymbol("MSFT")}
 	for _, sym := range syms {
 		if _, err := c.Quote(context.Background(), sym); err != nil {
 			t.Fatal(err)
@@ -284,7 +285,7 @@ func TestNegativeCache(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	}
-	if _, err := c.History(ctx, zzzz, provider.Range1M, ""); !errors.Is(err, provider.ErrNotFound) {
+	if _, err := c.History(ctx, zzzz, stock.Range1M, ""); !errors.Is(err, provider.ErrNotFound) {
 		t.Fatalf("history err = %v", err)
 	}
 	if n := s.quotes.Load() + s.history.Load(); n != 1 {
@@ -300,12 +301,12 @@ func TestNegativeCache(t *testing.T) {
 func TestHistoryKeyNormalized(t *testing.T) {
 	c, s, _ := setup(t)
 	ctx := context.Background()
-	_, _ = c.History(ctx, aapl, provider.Range1M, "")
-	_, _ = c.History(ctx, aapl, provider.Range1M, provider.Interval1d)
+	_, _ = c.History(ctx, aapl, stock.Range1M, "")
+	_, _ = c.History(ctx, aapl, stock.Range1M, stock.Interval1d)
 	if n := s.history.Load(); n != 1 {
 		t.Fatalf("upstream calls = %d, want 1 (default interval shares key)", n)
 	}
-	if _, err := c.History(ctx, aapl, "2y", ""); !errors.Is(err, provider.ErrInvalidArgument) {
+	if _, err := c.History(ctx, aapl, "2y", ""); !errors.Is(err, stock.ErrInvalidArgument) {
 		t.Fatalf("invalid range err = %v", err)
 	}
 }
@@ -319,7 +320,7 @@ func TestQuoteFillsIntradaySeries(t *testing.T) {
 	if _, err := c.Quote(ctx, aapl); err != nil {
 		t.Fatal(err)
 	}
-	h, err := c.History(ctx, aapl, provider.Range1D, "")
+	h, err := c.History(ctx, aapl, stock.Range1D, "")
 	if err != nil || len(h.Candles) == 0 {
 		t.Fatalf("history = %v, %v", h, err)
 	}

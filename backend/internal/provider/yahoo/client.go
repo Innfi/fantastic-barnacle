@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 const (
@@ -20,7 +21,7 @@ const (
 )
 
 // chart fetches and validates one chart result.
-func (s *Source) chart(ctx context.Context, sym provider.Symbol, rng provider.Range, iv provider.Interval) (chartResult, error) {
+func (s *Source) chart(ctx context.Context, sym stock.Symbol, rng stock.Range, iv stock.Interval) (chartResult, error) {
 	params := url.Values{"range": {string(rng)}, "interval": {string(iv)}, "includePrePost": {"false"}}
 	var resp chartResponse
 	if err := s.get(ctx, "/v8/finance/chart/"+url.PathEscape(sym.String())+"?"+params.Encode(), &resp); err != nil {

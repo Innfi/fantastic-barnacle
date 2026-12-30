@@ -11,6 +11,7 @@ import (
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/market"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 const (
@@ -28,7 +29,7 @@ const (
 type Handlers struct {
 	p        provider.Provider
 	now      func() time.Time
-	marketAt func(time.Time) map[provider.Region]market.Status
+	marketAt func(time.Time) map[stock.Region]market.Status
 
 	// timeout bounds every request except streams.
 	timeout time.Duration
@@ -61,7 +62,7 @@ func (h *Handlers) CloseStreams() { h.closeStreams() }
 // QuotesResponse is the body of GET /api/quotes (and the SSE "quotes" event).
 type QuotesResponse struct {
 	AsOf   int64             `json:"asOf"`
-	Quotes []provider.Quote  `json:"quotes"`
+	Quotes []stock.Quote     `json:"quotes"`
 	Errors map[string]string `json:"errors"`
 }
 
@@ -81,7 +82,7 @@ func (h *Handlers) quotes(w http.ResponseWriter, r *http.Request) {
 
 // fetchQuotes fetches a batch. Per-symbol failures go into Errors; firstErr
 // is the first failure (used to pick a status when everything failed).
-func (h *Handlers) fetchQuotes(ctx context.Context, syms []provider.Symbol) (resp QuotesResponse, firstErr error) {
+func (h *Handlers) fetchQuotes(ctx context.Context, syms []stock.Symbol) (resp QuotesResponse, firstErr error) {
 	quotes, errs, firstErr := splitResults(provider.FetchQuotes(ctx, h.p, syms, fetchConcurrency))
 	return QuotesResponse{AsOf: h.now().Unix(), Quotes: quotes, Errors: errs}, firstErr
 }
@@ -105,17 +106,17 @@ func splitResults[T any](results []provider.Result[T]) (values []T, errs map[str
 }
 
 func (h *Handlers) history(w http.ResponseWriter, r *http.Request) {
-	sym, err := provider.ParseSymbol(r.PathValue("symbol"))
+	sym, err := stock.ParseSymbol(r.PathValue("symbol"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	q := r.URL.Query()
-	rng := provider.Range(q.Get("range"))
+	rng := stock.Range(q.Get("range"))
 	if rng == "" {
-		rng = provider.Range1M
+		rng = stock.Range1M
 	}
-	s, err := h.p.History(r.Context(), sym, rng, provider.Interval(q.Get("interval")))
+	s, err := h.p.History(r.Context(), sym, rng, stock.Interval(q.Get("interval")))
 	if err != nil {
 		writeProviderError(w, err)
 		return
@@ -135,21 +136,21 @@ func (h *Handlers) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rs == nil {
-		rs = []provider.SearchResult{}
+		rs = []stock.SearchResult{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"results": rs})
 }
 
 // parseSymbolList parses "AAPL,005930.KS", de-duplicating and enforcing MaxSymbols.
-func parseSymbolList(raw string) ([]provider.Symbol, error) {
-	var syms []provider.Symbol
-	seen := map[provider.Symbol]bool{}
+func parseSymbolList(raw string) ([]stock.Symbol, error) {
+	var syms []stock.Symbol
+	seen := map[stock.Symbol]bool{}
 	var bad []string
 	for part := range strings.SplitSeq(raw, ",") {
 		if strings.TrimSpace(part) == "" {
 			continue
 		}
-		sym, err := provider.ParseSymbol(part)
+		sym, err := stock.ParseSymbol(part)
 		if err != nil {
 			bad = append(bad, strings.TrimSpace(part))
 			continue
@@ -173,7 +174,7 @@ func parseSymbolList(raw string) ([]provider.Symbol, error) {
 // statusFor maps provider sentinel errors to HTTP status codes.
 func statusFor(err error) int {
 	switch {
-	case errors.Is(err, provider.ErrInvalidSymbol), errors.Is(err, provider.ErrInvalidArgument):
+	case errors.Is(err, stock.ErrInvalidSymbol), errors.Is(err, stock.ErrInvalidArgument):
 		return http.StatusBadRequest
 	case errors.Is(err, provider.ErrNotFound):
 		return http.StatusNotFound

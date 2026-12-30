@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 // fakeProvider counts concurrent Quote calls; symbols with code "BAD" fail.
@@ -16,14 +18,14 @@ type fakeProvider struct {
 
 func (f *fakeProvider) Name() string               { return "fake" }
 func (f *fakeProvider) Capabilities() Capabilities { return Capabilities{} }
-func (f *fakeProvider) History(context.Context, Symbol, Range, Interval) (Series, error) {
-	return Series{}, nil
+func (f *fakeProvider) History(context.Context, stock.Symbol, stock.Range, stock.Interval) (stock.Series, error) {
+	return stock.Series{}, nil
 }
-func (f *fakeProvider) Search(context.Context, string) ([]SearchResult, error) { return nil, nil }
+func (f *fakeProvider) Search(context.Context, string) ([]stock.SearchResult, error) { return nil, nil }
 
-func (f *fakeProvider) Quote(ctx context.Context, sym Symbol) (Quote, error) {
+func (f *fakeProvider) Quote(ctx context.Context, sym stock.Symbol) (stock.Quote, error) {
 	if err := ctx.Err(); err != nil {
-		return Quote{}, err
+		return stock.Quote{}, err
 	}
 	n := f.inFlight.Add(1)
 	defer f.inFlight.Add(-1)
@@ -35,15 +37,15 @@ func (f *fakeProvider) Quote(ctx context.Context, sym Symbol) (Quote, error) {
 	}
 	time.Sleep(10 * time.Millisecond)
 	if sym.Code == "BAD" {
-		return Quote{}, fmt.Errorf("%w: %s", ErrNotFound, sym)
+		return stock.Quote{}, fmt.Errorf("%w: %s", ErrNotFound, sym)
 	}
-	return Quote{Symbol: sym, Price: 1}, nil
+	return stock.Quote{Symbol: sym, Price: 1}, nil
 }
 
 func TestFetchQuotes(t *testing.T) {
-	var syms []Symbol
+	var syms []stock.Symbol
 	for _, c := range []string{"A", "B", "BAD", "C", "D", "E", "F", "G"} {
-		syms = append(syms, Symbol{Code: c, Market: MarketUS})
+		syms = append(syms, stock.Symbol{Code: c, Market: stock.MarketUS})
 	}
 	f := &fakeProvider{}
 	res := FetchQuotes(context.Background(), f, syms, 3)
@@ -71,7 +73,7 @@ func TestFetchQuotes(t *testing.T) {
 func TestFetchQuotesCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	syms := []Symbol{{"A", MarketUS}, {"B", MarketUS}, {"C", MarketUS}}
+	syms := []stock.Symbol{stock.MustParseSymbol("A"), stock.MustParseSymbol("B"), stock.MustParseSymbol("C")}
 	res := FetchQuotes(ctx, &fakeProvider{}, syms, 1)
 	canceled := 0
 	for _, r := range res {

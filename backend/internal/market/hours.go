@@ -5,7 +5,7 @@ import (
 	"time"
 	_ "time/tzdata" // resolve exchange timezones even without a system tz database (Windows)
 
-	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 // Status is a region's session state at a point in time.
@@ -25,15 +25,15 @@ type session struct {
 	earlyClose map[string]clock // half days
 }
 
-var sessions = map[provider.Region]session{
-	provider.RegionUS: {
+var sessions = map[stock.Region]session{
+	stock.RegionUS: {
 		loc:        mustLoad("America/New_York"),
 		open:       clock{9, 30},
 		close:      clock{16, 0},
 		holidays:   usHolidays,
 		earlyClose: usEarlyClose,
 	},
-	provider.RegionKR: {
+	stock.RegionKR: {
 		loc:      mustLoad("Asia/Seoul"),
 		open:     clock{9, 0},
 		close:    clock{15, 30},
@@ -42,10 +42,10 @@ var sessions = map[provider.Region]session{
 }
 
 // Regions lists the regions in display order.
-var Regions = []provider.Region{provider.RegionUS, provider.RegionKR}
+var Regions = []stock.Region{stock.RegionUS, stock.RegionKR}
 
 // At returns the region's status at t.
-func At(r provider.Region, t time.Time) Status {
+func At(r stock.Region, t time.Time) Status {
 	s, ok := sessions[r]
 	if !ok {
 		return Status{}
@@ -67,8 +67,8 @@ func At(r provider.Region, t time.Time) Status {
 }
 
 // Snapshot returns every region's status at t.
-func Snapshot(t time.Time) map[provider.Region]Status {
-	out := make(map[provider.Region]Status, len(Regions))
+func Snapshot(t time.Time) map[stock.Region]Status {
+	out := make(map[stock.Region]Status, len(Regions))
 	for _, r := range Regions {
 		out[r] = At(r, t)
 	}

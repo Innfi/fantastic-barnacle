@@ -6,7 +6,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 const (
@@ -52,7 +52,7 @@ type Metrics struct {
 
 // Compute derives metrics from ascending daily bars. benchmark may be nil, in
 // which case the excess returns are nil.
-func Compute(bars, benchmark []provider.Candle) Metrics {
+func Compute(bars, benchmark []stock.Candle) Metrics {
 	if len(bars) == 0 {
 		return Metrics{}
 	}
@@ -77,7 +77,7 @@ func Compute(bars, benchmark []provider.Candle) Metrics {
 	}
 }
 
-func closes(bars []provider.Candle) []float64 {
+func closes(bars []stock.Candle) []float64 {
 	out := make([]float64, len(bars))
 	for i, b := range bars {
 		out[i] = b.Close
@@ -87,7 +87,7 @@ func closes(bars []provider.Candle) []float64 {
 
 // totalReturnCloses returns the adjusted closes, or plain closes when any bar
 // lacks one: mixing the two would create false jumps.
-func totalReturnCloses(bars []provider.Candle) ([]float64, bool) {
+func totalReturnCloses(bars []stock.Candle) ([]float64, bool) {
 	out := make([]float64, len(bars))
 	for i, b := range bars {
 		if b.AdjClose <= 0 {
@@ -100,7 +100,7 @@ func totalReturnCloses(bars []provider.Candle) ([]float64, bool) {
 
 // periodReturn is the return over the given calendar months ending at the last
 // bar on or before end's day. values run parallel to bars.
-func periodReturn(bars []provider.Candle, values []float64, end int64, months int) (float64, bool) {
+func periodReturn(bars []stock.Candle, values []float64, end int64, months int) (float64, bool) {
 	to := lastOnOrBefore(bars, end)
 	if to < 0 {
 		return 0, false
@@ -120,7 +120,7 @@ func periodReturn(bars []provider.Candle, values []float64, end int64, months in
 }
 
 // lastOnOrBefore returns the index of the last bar on or before t's day, or -1.
-func lastOnOrBefore(bars []provider.Candle, t int64) int {
+func lastOnOrBefore(bars []stock.Candle, t int64) int {
 	limit := t + int64(daySlack.Seconds())
 	for i := len(bars) - 1; i >= 0; i-- {
 		if bars[i].Time <= limit {
@@ -143,7 +143,7 @@ func monthsBefore(unix int64, months int) int64 {
 
 // excess measures both returns up to the same day, so a halted or stale symbol
 // is not compared with a newer benchmark.
-func excess(bars, benchmark []provider.Candle, months int) (float64, bool) {
+func excess(bars, benchmark []stock.Candle, months int) (float64, bool) {
 	end := bars[len(bars)-1].Time
 	own, ok := periodReturn(bars, closes(bars), end, months)
 	if !ok {
@@ -183,7 +183,7 @@ func maxDrawdown(values []float64) (float64, bool) {
 	return worst, true
 }
 
-func fromHigh(bars []provider.Candle) (float64, bool) {
+func fromHigh(bars []stock.Candle) (float64, bool) {
 	var high float64
 	for _, b := range bars {
 		high = math.Max(high, b.High)

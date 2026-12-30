@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 func at(t *testing.T, loc, s string) time.Time {
@@ -39,7 +39,7 @@ func TestUS(t *testing.T) {
 		{"2027-07-02 17:00", false, "2027-07-06 09:30", ""}, // skips observed Jul 5
 	}
 	for _, c := range cases {
-		got := At(provider.RegionUS, ny(c.now))
+		got := At(stock.RegionUS, ny(c.now))
 		want := Status{Open: c.open}
 		if c.nextOpen != "" {
 			want.NextOpen = ny(c.nextOpen).Unix()
@@ -69,21 +69,21 @@ func TestKR(t *testing.T) {
 		{"2026-02-13 16:00", false, "2026-02-19 09:00"}, // Seollal
 	}
 	for _, c := range cases {
-		got := At(provider.RegionKR, seoul(c.now))
+		got := At(stock.RegionKR, seoul(c.now))
 		if got.Open != c.open {
 			t.Errorf("KR at %s open = %v", c.now, got.Open)
 		}
 		if c.nextOpen != "" && got.NextOpen != seoul(c.nextOpen).Unix() {
 			t.Errorf("KR at %s nextOpen = %s, want %s", c.now,
-				time.Unix(got.NextOpen, 0).In(sessions[provider.RegionKR].loc), c.nextOpen)
+				time.Unix(got.NextOpen, 0).In(sessions[stock.RegionKR].loc), c.nextOpen)
 		}
 	}
 }
 
 func TestDSTUsesLocalWallClock(t *testing.T) {
 	// US DST started 2026-03-08: 09:30 ET is 13:30 UTC after, 14:30 UTC before.
-	before := At(provider.RegionUS, time.Date(2026, 3, 6, 14, 29, 0, 0, time.UTC))
-	after := At(provider.RegionUS, time.Date(2026, 3, 9, 13, 30, 0, 0, time.UTC))
+	before := At(stock.RegionUS, time.Date(2026, 3, 6, 14, 29, 0, 0, time.UTC))
+	after := At(stock.RegionUS, time.Date(2026, 3, 9, 13, 30, 0, 0, time.UTC))
 	if before.Open || !after.Open {
 		t.Fatalf("before = %+v, after = %+v", before, after)
 	}
@@ -93,7 +93,7 @@ func TestSameInstantDifferentRegions(t *testing.T) {
 	// 2026-12-14 10:00 KST = 2026-12-13 20:00 ET (Sunday): KR open, US closed.
 	now := at(t, "Asia/Seoul", "2026-12-14 10:00")
 	snap := Snapshot(now)
-	if !snap[provider.RegionKR].Open || snap[provider.RegionUS].Open {
+	if !snap[stock.RegionKR].Open || snap[stock.RegionUS].Open {
 		t.Fatalf("snapshot = %+v", snap)
 	}
 }

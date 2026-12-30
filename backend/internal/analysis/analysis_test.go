@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 func day(s string) int64 {
@@ -16,15 +16,15 @@ func day(s string) int64 {
 	return t.Add(14*time.Hour + 30*time.Minute).Unix()
 }
 
-func bar(date string, price, adj float64) provider.Candle {
-	return provider.Candle{Time: day(date), Open: price, High: price, Low: price, Close: price, AdjClose: adj}
+func bar(date string, price, adj float64) stock.Candle {
+	return stock.Candle{Time: day(date), Open: price, High: price, Low: price, Close: price, AdjClose: adj}
 }
 
 // daily makes consecutive daily bars, adjusted close equal to close.
-func daily(prices ...float64) []provider.Candle {
-	out := make([]provider.Candle, len(prices))
+func daily(prices ...float64) []stock.Candle {
+	out := make([]stock.Candle, len(prices))
 	for i, p := range prices {
-		out[i] = provider.Candle{Time: day("2026-01-01") + int64(i)*86_400, Open: p, High: p, Low: p, Close: p, AdjClose: p}
+		out[i] = stock.Candle{Time: day("2026-01-01") + int64(i)*86_400, Open: p, High: p, Low: p, Close: p, AdjClose: p}
 	}
 	return out
 }
@@ -54,14 +54,14 @@ func checkNil(t *testing.T, name string, got *float64) {
 }
 
 func TestReturnsUseAdjustedCloseAndExcessUsesPrice(t *testing.T) {
-	bars := []provider.Candle{
+	bars := []stock.Candle{
 		bar("2025-12-26", 100, 95), // first session after "a year ago" (12-24)
 		bar("2026-06-24", 110, 108),
 		bar("2026-09-24", 125, 124),
 		bar("2026-11-24", 160, 160),
 		bar("2026-12-24", 120, 120),
 	}
-	bench := []provider.Candle{
+	bench := []stock.Candle{
 		bar("2025-12-26", 1000, 1000),
 		bar("2026-06-24", 1100, 1100),
 		bar("2026-12-24", 1210, 1210),
@@ -81,7 +81,7 @@ func TestReturnsUseAdjustedCloseAndExcessUsesPrice(t *testing.T) {
 }
 
 func TestMissingAdjustedCloseFallsBackForWholeSeries(t *testing.T) {
-	m := Compute([]provider.Candle{bar("2026-11-24", 100, 50), bar("2026-12-24", 110, 0)}, nil)
+	m := Compute([]stock.Candle{bar("2026-11-24", 100, 50), bar("2026-12-24", 110, 0)}, nil)
 	check(t, "1M", m.Return1M, 10)
 	if m.Adjusted {
 		t.Error("Adjusted = true")
@@ -152,5 +152,5 @@ func TestSameDayMatchesAcrossDST(t *testing.T) {
 	start, prev := bar("2026-01-15", 100, 100), bar("2026-01-14", 50, 50)
 	end := bar("2026-07-15", 110, 110)
 	end.Time -= 3600
-	check(t, "6M", Compute([]provider.Candle{prev, start, end}, nil).Return6M, 10)
+	check(t, "6M", Compute([]stock.Candle{prev, start, end}, nil).Return6M, 10)
 }

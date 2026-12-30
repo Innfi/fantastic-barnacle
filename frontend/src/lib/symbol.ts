@@ -1,4 +1,4 @@
-// Client-side mirror of backend provider.ParseSymbol, so bad entries never
+// Client-side mirror of backend stock.ParseSymbol, so bad entries never
 // reach the stream (one invalid symbol makes /api/stream reject the batch).
 import { isIndex, type Symbol } from '../types/stock'
 

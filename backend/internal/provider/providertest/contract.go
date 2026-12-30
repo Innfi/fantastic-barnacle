@@ -8,22 +8,23 @@ import (
 	"testing"
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 // Fixture tells the suite which symbols the source under test knows.
 type Fixture struct {
 	// Known has at least one symbol per supported market. Known[0] is used for history.
-	Known []provider.Symbol
+	Known []stock.Symbol
 	// Unknown is well-formed, in a supported market, but doesn't exist.
-	Unknown provider.Symbol
+	Unknown stock.Symbol
 	// Unsupported, if set, is in a market the source doesn't declare.
-	Unsupported *provider.Symbol
+	Unsupported *stock.Symbol
 	// SearchQuery must return SearchExpect among its results (when Capabilities.Search).
 	SearchQuery  string
-	SearchExpect provider.Symbol
+	SearchExpect stock.Symbol
 	// BareKRCode, if set, must resolve to BareKRExpect via Search (e.g. "005930" → 005930.KS).
 	BareKRCode   string
-	BareKRExpect provider.Symbol
+	BareKRExpect stock.Symbol
 }
 
 // Run executes the contract suite.
@@ -116,18 +117,18 @@ func Run(t *testing.T, p provider.Provider, fx Fixture) {
 	})
 
 	t.Run("history invalid range is ErrInvalidArgument", func(t *testing.T) {
-		_, err := p.History(ctx, fx.Known[0], provider.Range("2y"), "")
-		if !errors.Is(err, provider.ErrInvalidArgument) {
+		_, err := p.History(ctx, fx.Known[0], stock.Range("2y"), "")
+		if !errors.Is(err, stock.ErrInvalidArgument) {
 			t.Errorf("err = %v, want ErrInvalidArgument", err)
 		}
-		_, err = p.History(ctx, fx.Known[0], provider.Range5Y, provider.Interval5m)
-		if !errors.Is(err, provider.ErrInvalidArgument) {
+		_, err = p.History(ctx, fx.Known[0], stock.Range5Y, stock.Interval5m)
+		if !errors.Is(err, stock.ErrInvalidArgument) {
 			t.Errorf("5y/5m err = %v, want ErrInvalidArgument", err)
 		}
 	})
 
 	t.Run("history unknown is ErrNotFound", func(t *testing.T) {
-		_, err := p.History(ctx, fx.Unknown, provider.Range1M, "")
+		_, err := p.History(ctx, fx.Unknown, stock.Range1M, "")
 		if !errors.Is(err, provider.ErrNotFound) {
 			t.Errorf("err = %v, want ErrNotFound", err)
 		}
@@ -146,23 +147,23 @@ func Run(t *testing.T, p provider.Provider, fx Fixture) {
 		if fx.BareKRCode != "" {
 			expectResult(t, p, fx.BareKRCode, fx.BareKRExpect)
 		}
-		if _, err := p.Search(ctx, "  "); !errors.Is(err, provider.ErrInvalidArgument) {
+		if _, err := p.Search(ctx, "  "); !errors.Is(err, stock.ErrInvalidArgument) {
 			t.Errorf("Search(blank) err = %v, want ErrInvalidArgument", err)
 		}
 	})
 }
 
 type rangeCase struct {
-	rng provider.Range
-	iv  provider.Interval
+	rng stock.Range
+	iv  stock.Interval
 }
 
 // rangeCases returns each range with its default interval (""), plus each
 // explicit interval the source supports.
 func rangeCases(caps provider.Capabilities) []rangeCase {
 	var out []rangeCase
-	for _, rng := range []provider.Range{provider.Range1D, provider.Range5D, provider.Range1M, provider.Range6M, provider.Range1Y, provider.Range5Y} {
-		def, _ := provider.ValidateRange(rng, "")
+	for _, rng := range []stock.Range{stock.Range1D, stock.Range5D, stock.Range1M, stock.Range6M, stock.Range1Y, stock.Range5Y} {
+		def, _ := stock.ValidateRange(rng, "")
 		if caps.SupportsInterval(def) {
 			out = append(out, rangeCase{rng, ""})
 		}
@@ -170,7 +171,7 @@ func rangeCases(caps provider.Capabilities) []rangeCase {
 			if iv == def {
 				continue
 			}
-			if _, err := provider.ValidateRange(rng, iv); err == nil {
+			if _, err := stock.ValidateRange(rng, iv); err == nil {
 				out = append(out, rangeCase{rng, iv})
 			}
 		}
@@ -178,9 +179,9 @@ func rangeCases(caps provider.Capabilities) []rangeCase {
 	return out
 }
 
-func checkSeries(t *testing.T, p provider.Provider, sym provider.Symbol, rng provider.Range, iv provider.Interval, s provider.Series) {
+func checkSeries(t *testing.T, p provider.Provider, sym stock.Symbol, rng stock.Range, iv stock.Interval, s stock.Series) {
 	t.Helper()
-	wantIv, _ := provider.ValidateRange(rng, iv)
+	wantIv, _ := stock.ValidateRange(rng, iv)
 	label := sym.String() + " " + string(rng) + "/" + string(wantIv)
 	if s.Symbol != sym || s.Range != rng || s.Interval != wantIv {
 		t.Errorf("%s: series header = %s %s/%s", label, s.Symbol, s.Range, s.Interval)
@@ -207,7 +208,7 @@ func checkSeries(t *testing.T, p provider.Provider, sym provider.Symbol, rng pro
 	}
 }
 
-func expectResult(t *testing.T, p provider.Provider, q string, want provider.Symbol) {
+func expectResult(t *testing.T, p provider.Provider, q string, want stock.Symbol) {
 	t.Helper()
 	rs, err := p.Search(context.Background(), q)
 	if err != nil {
@@ -225,8 +226,8 @@ func expectResult(t *testing.T, p provider.Provider, q string, want provider.Sym
 	t.Errorf("Search(%q) = %v, want it to include %s", q, rs, want)
 }
 
-func currencyFor(sym provider.Symbol) string {
-	if sym.Region() == provider.RegionKR {
+func currencyFor(sym stock.Symbol) string {
+	if sym.Region() == stock.RegionKR {
 		return "KRW"
 	}
 	return "USD"

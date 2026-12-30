@@ -7,9 +7,10 @@ import (
 	"time"
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
-func buildQuote(sym provider.Symbol, r chartResult) (provider.Quote, error) {
+func buildQuote(sym stock.Symbol, r chartResult) (stock.Quote, error) {
 	m := r.Meta
 	price := m.RegularMarketPrice
 	prev := m.PreviousClose
@@ -17,19 +18,19 @@ func buildQuote(sym provider.Symbol, r chartResult) (provider.Quote, error) {
 		prev = price / (1 + *m.RegularMarketChangePercent/100)
 	}
 	if prev <= 0 {
-		return provider.Quote{}, fmt.Errorf("%w: %s: no previous close", provider.ErrUpstream, sym)
+		return stock.Quote{}, fmt.Errorf("%w: %s: no previous close", provider.ErrUpstream, sym)
 	}
 
 	hi, lo, vol := m.RegularMarketDayHigh, m.RegularMarketDayLow, m.RegularMarketVolume
 	if hi <= 0 || lo <= 0 {
 		hi, lo = price, price
-		for _, c := range candles(r, provider.Interval5m) {
+		for _, c := range candles(r, stock.Interval5m) {
 			hi, lo = math.Max(hi, c.High), math.Min(lo, c.Low)
 		}
 	}
 
 	change := price - prev
-	return provider.Quote{
+	return stock.Quote{
 		Symbol:        sym,
 		Name:          firstNonEmpty(m.LongName, m.ShortName, sym.String()),
 		Exchange:      exchangeName(m.ExchangeName, m.FullExchangeName),
@@ -57,16 +58,16 @@ const periodSlack = 2 * time.Hour
 // extra bar stamped at the last trade time (e.g. a Wednesday 16:00 bar after
 // that week's Monday bar). It falls inside the previous bar's period, so it is
 // folded into that bar instead of drawing the period twice.
-func candles(r chartResult, iv provider.Interval) []provider.Candle {
+func candles(r chartResult, iv stock.Interval) []stock.Candle {
 	if len(r.Indicators.Quote) == 0 {
-		return []provider.Candle{}
+		return []stock.Candle{}
 	}
 	q := r.Indicators.Quote[0]
 	var adj []*float64
 	if len(r.Indicators.AdjClose) > 0 {
 		adj = r.Indicators.AdjClose[0].AdjClose
 	}
-	out := make([]provider.Candle, 0, len(r.Timestamp))
+	out := make([]stock.Candle, 0, len(r.Timestamp))
 	for i, ts := range r.Timestamp {
 		o, h, l, c := at(q.Open, i), at(q.High, i), at(q.Low, i), at(q.Close, i)
 		if o == nil || h == nil || l == nil || c == nil || *o <= 0 || *c <= 0 {
@@ -92,7 +93,7 @@ func candles(r chartResult, iv provider.Interval) []provider.Candle {
 		if p := at(q.Volume, i); p != nil && *p > 0 {
 			v = int64(*p)
 		}
-		out = append(out, provider.Candle{
+		out = append(out, stock.Candle{
 			Time:     ts,
 			Open:     *o,
 			High:     math.Max(*h, math.Max(*o, *c)),
@@ -114,7 +115,7 @@ func at(xs []*float64, i int) *float64 {
 
 // typeMatches reports whether Yahoo's quote/instrument type fits the symbol:
 // indices must be INDEX, everything else a stock or ETF.
-func typeMatches(sym provider.Symbol, typ string) bool {
+func typeMatches(sym stock.Symbol, typ string) bool {
 	if sym.IsIndex() {
 		return typ == "INDEX"
 	}

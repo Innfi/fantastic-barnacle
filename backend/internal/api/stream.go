@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/market"
-	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 // StreamConfig controls /api/stream timing.
@@ -32,7 +32,7 @@ func DefaultStreamConfig() StreamConfig {
 	}
 }
 
-type marketSnapshot = map[provider.Region]market.Status
+type marketSnapshot = map[stock.Region]market.Status
 
 // stream serves GET /api/stream?symbols=... as Server-Sent Events.
 //
@@ -112,7 +112,7 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request) {
 
 // pushQuotes fetches and sends one "quotes" event, or an "error" event when
 // every symbol failed. Returns false if the stream should end.
-func (h *Handlers) pushQuotes(ctx context.Context, sw *sseWriter, syms []provider.Symbol) bool {
+func (h *Handlers) pushQuotes(ctx context.Context, sw *sseWriter, syms []stock.Symbol) bool {
 	resp, firstErr := h.fetchQuotes(ctx, syms)
 	if ctx.Err() != nil {
 		return false
@@ -125,20 +125,20 @@ func (h *Handlers) pushQuotes(ctx context.Context, sw *sseWriter, syms []provide
 
 // quotesMoving reports whether prices in regions can still change: a market is
 // open, or closed so recently that a delayed source has yet to show the close.
-func (h *Handlers) quotesMoving(regions map[provider.Region]bool) bool {
+func (h *Handlers) quotesMoving(regions map[stock.Region]bool) bool {
 	now := h.now()
 	return anyOpen(h.marketAt(now), regions) || anyOpen(h.marketAt(now.Add(-h.Stream.Settle)), regions)
 }
 
-func regionsOf(syms []provider.Symbol) map[provider.Region]bool {
-	out := map[provider.Region]bool{}
+func regionsOf(syms []stock.Symbol) map[stock.Region]bool {
+	out := map[stock.Region]bool{}
 	for _, s := range syms {
 		out[s.Region()] = true
 	}
 	return out
 }
 
-func anyOpen(st marketSnapshot, regions map[provider.Region]bool) bool {
+func anyOpen(st marketSnapshot, regions map[stock.Region]bool) bool {
 	for r := range regions {
 		if st[r].Open {
 			return true
@@ -156,7 +156,7 @@ func openChanged(a, b marketSnapshot) bool {
 	return false
 }
 
-func justClosed(before, after marketSnapshot, regions map[provider.Region]bool) bool {
+func justClosed(before, after marketSnapshot, regions map[stock.Region]bool) bool {
 	for r := range regions {
 		if before[r].Open && !after[r].Open {
 			return true

@@ -15,11 +15,12 @@ import (
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/cached"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/mock"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/providertest"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 var (
 	now  = time.Date(2026, 12, 11, 1, 0, 0, 0, time.UTC)
-	aapl = provider.MustParseSymbol("AAPL")
+	aapl = stock.MustParseSymbol("AAPL")
 )
 
 // source fails quotes with err when set.
@@ -32,24 +33,24 @@ func newSource() *source {
 	return &source{Provider: mock.NewWithClock(func() time.Time { return now })}
 }
 
-func (s *source) Quote(ctx context.Context, sym provider.Symbol) (provider.Quote, error) {
+func (s *source) Quote(ctx context.Context, sym stock.Symbol) (stock.Quote, error) {
 	if s.err != nil {
-		return provider.Quote{}, s.err
+		return stock.Quote{}, s.err
 	}
 	return s.Provider.Quote(ctx, sym)
 }
 
 type sourceWithSeries struct{ *source }
 
-func (s sourceWithSeries) QuoteAndSeries(ctx context.Context, sym provider.Symbol) (provider.Quote, provider.Series, error) {
+func (s sourceWithSeries) QuoteAndSeries(ctx context.Context, sym stock.Symbol) (stock.Quote, stock.Series, error) {
 	q, err := s.Quote(ctx, sym)
-	return q, provider.Series{Symbol: sym}, err
+	return q, stock.Series{Symbol: sym}, err
 }
 
 func TestContractThroughInterceptor(t *testing.T) {
 	providertest.Run(t, New(newSource(), LogFailures(nil)), providertest.Fixture{
-		Known:       []provider.Symbol{aapl, provider.MustParseSymbol("005930.KS")},
-		Unknown:     provider.MustParseSymbol("ZZZZ"),
+		Known:       []stock.Symbol{aapl, stock.MustParseSymbol("005930.KS")},
+		Unknown:     stock.MustParseSymbol("ZZZZ"),
 		SearchQuery: "apple", SearchExpect: aapl,
 	})
 }
@@ -64,7 +65,7 @@ func TestOrderAndCallDetails(t *testing.T) {
 	}
 	p := New(sourceWithSeries{newSource()}, trace("a"), trace("b"))
 	ctx := context.Background()
-	_, _ = p.History(ctx, aapl, provider.Range1M, provider.Interval1d)
+	_, _ = p.History(ctx, aapl, stock.Range1M, stock.Interval1d)
 	_, _ = p.Search(ctx, "apple")
 	q, s, err := p.(provider.QuoteWithSeries).QuoteAndSeries(ctx, aapl)
 	if err != nil || q.Symbol != aapl || s.Symbol != aapl {
@@ -114,7 +115,7 @@ func TestExpectedErrorsAreNotLogged(t *testing.T) {
 	var buf bytes.Buffer
 	src := newSource()
 	p := New(src, LogFailures(slog.New(slog.NewTextHandler(&buf, nil))))
-	for _, err := range []error{provider.ErrNotFound, provider.ErrInvalidArgument, provider.ErrUnsupported, context.Canceled} {
+	for _, err := range []error{provider.ErrNotFound, stock.ErrInvalidArgument, provider.ErrUnsupported, context.Canceled} {
 		src.err = fmt.Errorf("wrapped: %w", err)
 		if _, got := p.Quote(context.Background(), aapl); !errors.Is(got, err) {
 			t.Errorf("err = %v, want %v", got, err)

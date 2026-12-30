@@ -16,6 +16,7 @@ import (
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/providertest"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 // Fixtures in testdata/ are real Yahoo responses recorded 2026-12-10.
@@ -101,16 +102,16 @@ func newSource(t *testing.T, baseURL string, timeout time.Duration) *Source {
 func TestContract(t *testing.T) {
 	srv, _ := fakeYahoo(t)
 	providertest.Run(t, newSource(t, srv.URL, 0), providertest.Fixture{
-		Known: []provider.Symbol{
-			provider.MustParseSymbol("AAPL"),
-			provider.MustParseSymbol("005930.KS"),
-			provider.MustParseSymbol("247540.KQ"),
+		Known: []stock.Symbol{
+			stock.MustParseSymbol("AAPL"),
+			stock.MustParseSymbol("005930.KS"),
+			stock.MustParseSymbol("247540.KQ"),
 		},
-		Unknown:      provider.MustParseSymbol("ZZZZ"),
+		Unknown:      stock.MustParseSymbol("ZZZZ"),
 		SearchQuery:  "samsung",
-		SearchExpect: provider.MustParseSymbol("005930.KS"),
+		SearchExpect: stock.MustParseSymbol("005930.KS"),
 		BareKRCode:   "005930",
-		BareKRExpect: provider.MustParseSymbol("005930.KS"),
+		BareKRExpect: stock.MustParseSymbol("005930.KS"),
 	})
 }
 
@@ -118,7 +119,7 @@ func TestQuoteValues(t *testing.T) {
 	srv, _ := fakeYahoo(t)
 	s := newSource(t, srv.URL, 0)
 
-	q, err := s.Quote(context.Background(), provider.MustParseSymbol("005930.KS"))
+	q, err := s.Quote(context.Background(), stock.MustParseSymbol("005930.KS"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestQuoteValues(t *testing.T) {
 		t.Errorf("hi/lo/vol/time = %v/%v/%v/%v", q.DayHigh, q.DayLow, q.Volume, q.MarketTime)
 	}
 
-	us, err := s.Quote(context.Background(), provider.MustParseSymbol("AAPL"))
+	us, err := s.Quote(context.Background(), stock.MustParseSymbol("AAPL"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestPrevCloseFromChangePercent(t *testing.T) {
 	pct := 2.467
 	r := chartResult{Meta: chartMeta{Symbol: "005930.KS", Currency: "KRW", InstrumentType: "EQUITY",
 		RegularMarketPrice: 186900, RegularMarketChangePercent: &pct}}
-	q, err := buildQuote(provider.MustParseSymbol("005930.KS"), r)
+	q, err := buildQuote(stock.MustParseSymbol("005930.KS"), r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,14 +157,14 @@ func TestPrevCloseFromChangePercent(t *testing.T) {
 	}
 
 	r.Meta.RegularMarketChangePercent = nil
-	if _, err := buildQuote(provider.MustParseSymbol("005930.KS"), r); !errors.Is(err, provider.ErrUpstream) {
+	if _, err := buildQuote(stock.MustParseSymbol("005930.KS"), r); !errors.Is(err, provider.ErrUpstream) {
 		t.Fatalf("no prev close info: err = %v, want ErrUpstream", err)
 	}
 }
 
 func TestWrongMarketSuffixIsNotFound(t *testing.T) {
 	srv, _ := fakeYahoo(t)
-	_, err := newSource(t, srv.URL, 0).Quote(context.Background(), provider.MustParseSymbol("005930.KQ"))
+	_, err := newSource(t, srv.URL, 0).Quote(context.Background(), stock.MustParseSymbol("005930.KQ"))
 	if !errors.Is(err, provider.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound (Yahoo returns a junk MUTUALFUND record)", err)
 	}
@@ -218,7 +219,7 @@ func TestSearch(t *testing.T) {
 	})
 
 	t.Run("too long query", func(t *testing.T) {
-		if _, err := s.Search(ctx, strings.Repeat("a", 65)); !errors.Is(err, provider.ErrInvalidArgument) {
+		if _, err := s.Search(ctx, strings.Repeat("a", 65)); !errors.Is(err, stock.ErrInvalidArgument) {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -227,7 +228,7 @@ func TestSearch(t *testing.T) {
 // A failed probe must not look like "no such code": the cache would keep the
 // empty result for an hour.
 func TestSearchProbeFailureIsReported(t *testing.T) {
-	probe := func(t *testing.T, ksStatus int, kqFile string) ([]provider.SearchResult, error) {
+	probe := func(t *testing.T, ksStatus int, kqFile string) ([]stock.SearchResult, error) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/v1/finance/search":
@@ -259,11 +260,11 @@ func TestSearchProbeFailureIsReported(t *testing.T) {
 
 func TestHistoryCandles(t *testing.T) {
 	srv, _ := fakeYahoo(t)
-	s, err := newSource(t, srv.URL, 0).History(context.Background(), provider.MustParseSymbol("005930.KS"), provider.Range1M, "")
+	s, err := newSource(t, srv.URL, 0).History(context.Background(), stock.MustParseSymbol("005930.KS"), stock.Range1M, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Candles) != 23 || s.Interval != provider.Interval1d {
+	if len(s.Candles) != 23 || s.Interval != stock.Interval1d {
 		t.Fatalf("candles = %d, interval = %s", len(s.Candles), s.Interval)
 	}
 	if c := s.Candles[0]; c.Open != 199400 || c.High != 201500 || c.Low != 196400 || c.Close != 198900 || c.Volume != 15289184 {
@@ -288,7 +289,7 @@ func TestCandlesSkipNullsAndFixOrder(t *testing.T) {
 		Close:  []*float64{f(9.5), nil, f(11.5), f(12.5)},
 		Volume: []*float64{f(100), nil, nil, f(300)},
 	})
-	cs := candles(r, provider.Interval5m)
+	cs := candles(r, stock.Interval5m)
 	if len(cs) != 3 || cs[0].Time != 100 || cs[1].Time != 200 || cs[2].Time != 300 {
 		t.Fatalf("candles = %+v", cs)
 	}
@@ -299,7 +300,7 @@ func TestCandlesSkipNullsAndFixOrder(t *testing.T) {
 
 func TestWeeklyTrailingBarFolded(t *testing.T) {
 	srv, _ := fakeYahoo(t)
-	s, err := newSource(t, srv.URL, 0).History(context.Background(), provider.MustParseSymbol("AAPL"), provider.Range5Y, provider.Interval1wk)
+	s, err := newSource(t, srv.URL, 0).History(context.Background(), stock.MustParseSymbol("AAPL"), stock.Range5Y, stock.Interval1wk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +343,7 @@ func TestCandlesFoldKeepsDSTWeeks(t *testing.T) {
 		Close:  []*float64{f(10.5), f(11.5), f(13)},
 		Volume: []*float64{f(1), f(2), f(3)},
 	})
-	cs := candles(r, provider.Interval1wk)
+	cs := candles(r, stock.Interval1wk)
 	if len(cs) != 2 || cs[1].Time != mar9 {
 		t.Fatalf("candles = %+v", cs)
 	}
@@ -374,7 +375,7 @@ func TestIndices(t *testing.T) {
 		{"^KS11", 5173.41, 5290.34, 169452, "KRW"},
 	}
 	for _, tc := range tests {
-		q, err := s.Quote(ctx, provider.MustParseSymbol(tc.sym))
+		q, err := s.Quote(ctx, stock.MustParseSymbol(tc.sym))
 		if err != nil {
 			t.Fatalf("%s: %v", tc.sym, err)
 		}
@@ -384,7 +385,7 @@ func TestIndices(t *testing.T) {
 	}
 
 	// An equity symbol answered with an INDEX record is not that symbol.
-	if _, err := s.Quote(ctx, provider.MustParseSymbol("SPXX")); !errors.Is(err, provider.ErrNotFound) {
+	if _, err := s.Quote(ctx, stock.MustParseSymbol("SPXX")); !errors.Is(err, provider.ErrNotFound) {
 		t.Errorf("SPXX err = %v, want ErrNotFound", err)
 	}
 
@@ -405,9 +406,9 @@ func TestIndices(t *testing.T) {
 }
 
 func TestTypeMatches(t *testing.T) {
-	idx, eq := provider.MustParseSymbol("^GSPC"), provider.MustParseSymbol("AAPL")
+	idx, eq := stock.MustParseSymbol("^GSPC"), stock.MustParseSymbol("AAPL")
 	for _, tc := range []struct {
-		sym  provider.Symbol
+		sym  stock.Symbol
 		typ  string
 		want bool
 	}{
@@ -432,12 +433,12 @@ func TestHTTPErrorMapping(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "nope", code)
 		}))
-		_, err := newSource(t, srv.URL, 0).Quote(context.Background(), provider.MustParseSymbol("AAPL"))
+		_, err := newSource(t, srv.URL, 0).Quote(context.Background(), stock.MustParseSymbol("AAPL"))
 		srv.Close()
 		if !errors.Is(err, want) {
 			t.Errorf("HTTP %d: err = %v, want %v", code, err, want)
 		}
-		if errors.Is(err, provider.ErrInvalidArgument) {
+		if errors.Is(err, stock.ErrInvalidArgument) {
 			t.Errorf("HTTP %d blames the caller, so its text would be shown to the client: %v", code, err)
 		}
 	}
@@ -448,7 +449,7 @@ func TestMalformedJSON(t *testing.T) {
 		_, _ = w.Write([]byte(`{"chart": [`))
 	}))
 	defer srv.Close()
-	_, err := newSource(t, srv.URL, 0).Quote(context.Background(), provider.MustParseSymbol("AAPL"))
+	_, err := newSource(t, srv.URL, 0).Quote(context.Background(), stock.MustParseSymbol("AAPL"))
 	if !errors.Is(err, provider.ErrUpstream) {
 		t.Fatalf("err = %v", err)
 	}
@@ -466,7 +467,7 @@ func TestTimeout(t *testing.T) {
 	defer close(release)
 
 	start := time.Now()
-	_, err := newSource(t, srv.URL, 100*time.Millisecond).Quote(context.Background(), provider.MustParseSymbol("AAPL"))
+	_, err := newSource(t, srv.URL, 100*time.Millisecond).Quote(context.Background(), stock.MustParseSymbol("AAPL"))
 	if !errors.Is(err, provider.ErrUpstream) || time.Since(start) > 2*time.Second {
 		t.Fatalf("err = %v after %s", err, time.Since(start))
 	}
@@ -480,7 +481,7 @@ func TestCallerCancelIsNotUpstreamError(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(50*time.Millisecond, cancel)
-	_, err := newSource(t, srv.URL, 5*time.Second).Quote(ctx, provider.MustParseSymbol("AAPL"))
+	_, err := newSource(t, srv.URL, 5*time.Second).Quote(ctx, stock.MustParseSymbol("AAPL"))
 	if !errors.Is(err, context.Canceled) || errors.Is(err, provider.ErrUpstream) {
 		t.Fatalf("err = %v, want context.Canceled only", err)
 	}
@@ -493,20 +494,20 @@ func TestLive(t *testing.T) {
 	}
 	p, _ := New(provider.Config{Name: name, Timeout: 10 * time.Second}, http.DefaultClient)
 	providertest.Run(t, p, providertest.Fixture{
-		Known: []provider.Symbol{
-			provider.MustParseSymbol("AAPL"),
-			provider.MustParseSymbol("005930.KS"),
-			provider.MustParseSymbol("247540.KQ"),
-			provider.MustParseSymbol("^GSPC"),
-			provider.MustParseSymbol("^VIX"),
-			provider.MustParseSymbol("^KS11"),
-			provider.MustParseSymbol("^KQ11"),
+		Known: []stock.Symbol{
+			stock.MustParseSymbol("AAPL"),
+			stock.MustParseSymbol("005930.KS"),
+			stock.MustParseSymbol("247540.KQ"),
+			stock.MustParseSymbol("^GSPC"),
+			stock.MustParseSymbol("^VIX"),
+			stock.MustParseSymbol("^KS11"),
+			stock.MustParseSymbol("^KQ11"),
 		},
-		Unknown:      provider.MustParseSymbol("ZZZZQ"),
+		Unknown:      stock.MustParseSymbol("ZZZZQ"),
 		SearchQuery:  "samsung",
-		SearchExpect: provider.MustParseSymbol("005930.KS"),
+		SearchExpect: stock.MustParseSymbol("005930.KS"),
 		BareKRCode:   "247540",
-		BareKRExpect: provider.MustParseSymbol("247540.KQ"),
+		BareKRExpect: stock.MustParseSymbol("247540.KQ"),
 	})
 }
 
@@ -515,7 +516,7 @@ func TestCandlesAdjustedClose(t *testing.T) {
 	if err := json.Unmarshal(fixture(t, "chart_AAPL_5y.json"), &resp); err != nil {
 		t.Fatal(err)
 	}
-	cs := candles(resp.Chart.Result[0], provider.Interval1wk)
+	cs := candles(resp.Chart.Result[0], stock.Interval1wk)
 	first, last := cs[0], cs[len(cs)-1]
 	if first.AdjClose <= 0 || first.AdjClose >= first.Close {
 		t.Errorf("first bar: adjusted %v should be below close %v (dividends since)", first.AdjClose, first.Close)

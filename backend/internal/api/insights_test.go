@@ -10,6 +10,7 @@ import (
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/mock"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 // failingHistory fails history for one symbol only.
@@ -18,9 +19,9 @@ type failingHistory struct {
 	sym string
 }
 
-func (f failingHistory) History(ctx context.Context, sym provider.Symbol, rng provider.Range, iv provider.Interval) (provider.Series, error) {
+func (f failingHistory) History(ctx context.Context, sym stock.Symbol, rng stock.Range, iv stock.Interval) (stock.Series, error) {
 	if sym.String() == f.sym {
-		return provider.Series{}, fmt.Errorf("%w: secret detail", provider.ErrUpstream)
+		return stock.Series{}, fmt.Errorf("%w: secret detail", provider.ErrUpstream)
 	}
 	return f.Provider.History(ctx, sym, rng, iv)
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 // Call describes one provider call.
@@ -46,7 +47,7 @@ func (w wrapped) run(ctx context.Context, call Call, f func() error) error {
 	return f()
 }
 
-func (w wrapped) Quote(ctx context.Context, sym provider.Symbol) (q provider.Quote, err error) {
+func (w wrapped) Quote(ctx context.Context, sym stock.Symbol) (q stock.Quote, err error) {
 	err = w.run(ctx, Call{"quote", sym.String()}, func() (err error) {
 		q, err = w.Provider.Quote(ctx, sym)
 		return err
@@ -54,7 +55,7 @@ func (w wrapped) Quote(ctx context.Context, sym provider.Symbol) (q provider.Quo
 	return q, err
 }
 
-func (w wrapped) History(ctx context.Context, sym provider.Symbol, rng provider.Range, iv provider.Interval) (s provider.Series, err error) {
+func (w wrapped) History(ctx context.Context, sym stock.Symbol, rng stock.Range, iv stock.Interval) (s stock.Series, err error) {
 	target := sym.String() + " " + string(rng) + "/" + string(iv)
 	err = w.run(ctx, Call{"history", target}, func() (err error) {
 		s, err = w.Provider.History(ctx, sym, rng, iv)
@@ -63,7 +64,7 @@ func (w wrapped) History(ctx context.Context, sym provider.Symbol, rng provider.
 	return s, err
 }
 
-func (w wrapped) Search(ctx context.Context, query string) (rs []provider.SearchResult, err error) {
+func (w wrapped) Search(ctx context.Context, query string) (rs []stock.SearchResult, err error) {
 	err = w.run(ctx, Call{"search", query}, func() (err error) {
 		rs, err = w.Provider.Search(ctx, query)
 		return err
@@ -76,7 +77,7 @@ type wrappedBoth struct {
 	both provider.QuoteWithSeries
 }
 
-func (w wrappedBoth) QuoteAndSeries(ctx context.Context, sym provider.Symbol) (q provider.Quote, s provider.Series, err error) {
+func (w wrappedBoth) QuoteAndSeries(ctx context.Context, sym stock.Symbol) (q stock.Quote, s stock.Series, err error) {
 	err = w.run(ctx, Call{"quote", sym.String()}, func() (err error) {
 		q, s, err = w.both.QuoteAndSeries(ctx, sym)
 		return err
@@ -107,7 +108,7 @@ func LogFailures(log *slog.Logger) Interceptor {
 
 func isFailure(err error) bool {
 	for _, expected := range []error{
-		provider.ErrInvalidSymbol, provider.ErrInvalidArgument, provider.ErrNotFound, provider.ErrUnsupported, context.Canceled,
+		stock.ErrInvalidSymbol, stock.ErrInvalidArgument, provider.ErrNotFound, provider.ErrUnsupported, context.Canceled,
 	} {
 		if errors.Is(err, expected) {
 			return false

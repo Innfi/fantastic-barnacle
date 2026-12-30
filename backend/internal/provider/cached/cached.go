@@ -12,6 +12,7 @@ import (
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/cache"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 // TTLs configures freshness per data kind.
@@ -50,17 +51,17 @@ type Provider struct {
 	next    provider.Provider
 	both    provider.QuoteWithSeries // nil if next doesn't implement it
 	ttl     TTLs
-	quotes  *cache.TTL[provider.Symbol, provider.Quote]
-	series  *cache.TTL[seriesKey, provider.Series]
-	search  *cache.TTL[string, []provider.SearchResult]
-	missing *cache.TTL[provider.Symbol, error]
+	quotes  *cache.TTL[stock.Symbol, stock.Quote]
+	series  *cache.TTL[seriesKey, stock.Series]
+	search  *cache.TTL[string, []stock.SearchResult]
+	missing *cache.TTL[stock.Symbol, error]
 	sf      singleflight.Group
 }
 
 type seriesKey struct {
-	sym provider.Symbol
-	rng provider.Range
-	iv  provider.Interval
+	sym stock.Symbol
+	rng stock.Range
+	iv  stock.Interval
 }
 
 // New wraps next. now may be nil (time.Now).
@@ -70,21 +71,21 @@ func New(next provider.Provider, ttl TTLs, now func() time.Time) *Provider {
 		next:    next,
 		both:    both,
 		ttl:     ttl,
-		quotes:  cache.New[provider.Symbol, provider.Quote](ttl.Retention, now),
-		series:  cache.New[seriesKey, provider.Series](ttl.Retention, now),
-		search:  cache.New[string, []provider.SearchResult](ttl.Retention, now),
-		missing: cache.New[provider.Symbol, error](0, now),
+		quotes:  cache.New[stock.Symbol, stock.Quote](ttl.Retention, now),
+		series:  cache.New[seriesKey, stock.Series](ttl.Retention, now),
+		search:  cache.New[string, []stock.SearchResult](ttl.Retention, now),
+		missing: cache.New[stock.Symbol, error](0, now),
 	}
 }
 
 func (p *Provider) Name() string                        { return p.next.Name() }
 func (p *Provider) Capabilities() provider.Capabilities { return p.next.Capabilities() }
 
-func (p *Provider) Quote(ctx context.Context, sym provider.Symbol) (provider.Quote, error) {
+func (p *Provider) Quote(ctx context.Context, sym stock.Symbol) (stock.Quote, error) {
 	if err := p.knownMissing(sym); err != nil {
-		return provider.Quote{}, err
+		return stock.Quote{}, err
 	}
-	q, stale, err := lookup(ctx, &p.sf, p.quotes, sym, "q:"+sym.String(), p.ttl.Quote, func(ctx context.Context) (provider.Quote, error) {
+	q, stale, err := lookup(ctx, &p.sf, p.quotes, sym, "q:"+sym.String(), p.ttl.Quote, func(ctx context.Context) (stock.Quote, error) {
 		if p.both == nil {
 			q, err := p.next.Quote(ctx, sym)
 			p.rememberMissing(sym, err)
@@ -93,7 +94,7 @@ func (p *Provider) Quote(ctx context.Context, sym provider.Symbol) (provider.Quo
 		q, s, err := p.both.QuoteAndSeries(ctx, sym)
 		p.rememberMissing(sym, err)
 		if err == nil {
-			p.series.Set(seriesKey{sym, provider.Range1D, provider.Interval5m}, s, p.ttl.HistoryIntraday)
+			p.series.Set(seriesKey{sym, stock.Range1D, stock.Interval5m}, s, p.ttl.HistoryIntraday)
 		}
 		return q, err
 	})
@@ -101,20 +102,20 @@ func (p *Provider) Quote(ctx context.Context, sym provider.Symbol) (provider.Quo
 	return q, err
 }
 
-func (p *Provider) History(ctx context.Context, sym provider.Symbol, rng provider.Range, iv provider.Interval) (provider.Series, error) {
-	iv, err := provider.ValidateRange(rng, iv) // normalize "" → default so cache keys match
+func (p *Provider) History(ctx context.Context, sym stock.Symbol, rng stock.Range, iv stock.Interval) (stock.Series, error) {
+	iv, err := stock.ValidateRange(rng, iv) // normalize "" → default so cache keys match
 	if err != nil {
-		return provider.Series{}, err
+		return stock.Series{}, err
 	}
 	if err := p.knownMissing(sym); err != nil {
-		return provider.Series{}, err
+		return stock.Series{}, err
 	}
 	ttl := p.ttl.HistoryDaily
 	if iv.Intraday() {
 		ttl = p.ttl.HistoryIntraday
 	}
 	sfKey := "h:" + sym.String() + ":" + string(rng) + ":" + string(iv)
-	s, stale, err := lookup(ctx, &p.sf, p.series, seriesKey{sym, rng, iv}, sfKey, ttl, func(ctx context.Context) (provider.Series, error) {
+	s, stale, err := lookup(ctx, &p.sf, p.series, seriesKey{sym, rng, iv}, sfKey, ttl, func(ctx context.Context) (stock.Series, error) {
 		s, err := p.next.History(ctx, sym, rng, iv)
 		p.rememberMissing(sym, err)
 		return s, err
@@ -123,9 +124,9 @@ func (p *Provider) History(ctx context.Context, sym provider.Symbol, rng provide
 	return s, err
 }
 
-func (p *Provider) Search(ctx context.Context, query string) ([]provider.SearchResult, error) {
+func (p *Provider) Search(ctx context.Context, query string) ([]stock.SearchResult, error) {
 	key := strings.ToUpper(strings.TrimSpace(query))
-	rs, _, err := lookup(ctx, &p.sf, p.search, key, "s:"+key, p.ttl.Search, func(ctx context.Context) ([]provider.SearchResult, error) {
+	rs, _, err := lookup(ctx, &p.sf, p.search, key, "s:"+key, p.ttl.Search, func(ctx context.Context) ([]stock.SearchResult, error) {
 		return p.next.Search(ctx, query)
 	})
 	return rs, err
@@ -189,14 +190,14 @@ func fetchShared[K comparable, V any](
 }
 
 // knownMissing returns the remembered error if sym is known not to exist.
-func (p *Provider) knownMissing(sym provider.Symbol) error {
+func (p *Provider) knownMissing(sym stock.Symbol) error {
 	if err, fresh, ok := p.missing.Get(sym); ok && fresh {
 		return err
 	}
 	return nil
 }
 
-func (p *Provider) rememberMissing(sym provider.Symbol, err error) {
+func (p *Provider) rememberMissing(sym stock.Symbol, err error) {
 	if errors.Is(err, provider.ErrNotFound) {
 		p.missing.Set(sym, err, p.ttl.NotFound)
 	}

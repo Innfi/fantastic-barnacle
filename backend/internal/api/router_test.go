@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 func serve(h http.Handler, method, target string) *httptest.ResponseRecorder {
@@ -65,17 +66,17 @@ func TestRouter(t *testing.T) {
 // hanging answers only when the request context ends.
 type hanging struct{ provider.Provider }
 
-func (hanging) Quote(ctx context.Context, _ provider.Symbol) (provider.Quote, error) {
+func (hanging) Quote(ctx context.Context, _ stock.Symbol) (stock.Quote, error) {
 	<-ctx.Done()
-	return provider.Quote{}, ctx.Err()
+	return stock.Quote{}, ctx.Err()
 }
 
-func (hanging) History(ctx context.Context, _ provider.Symbol, _ provider.Range, _ provider.Interval) (provider.Series, error) {
+func (hanging) History(ctx context.Context, _ stock.Symbol, _ stock.Range, _ stock.Interval) (stock.Series, error) {
 	<-ctx.Done()
-	return provider.Series{}, ctx.Err()
+	return stock.Series{}, ctx.Err()
 }
 
-func (hanging) Search(ctx context.Context, _ string) ([]provider.SearchResult, error) {
+func (hanging) Search(ctx context.Context, _ string) ([]stock.SearchResult, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
 }

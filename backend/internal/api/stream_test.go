@@ -15,6 +15,7 @@ import (
 	"github.com/Innfi/fantastic-barnacle/backend/internal/market"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider"
 	"github.com/Innfi/fantastic-barnacle/backend/internal/provider/mock"
+	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
 type sseEvent struct {
@@ -32,12 +33,12 @@ func (m *switchableMarket) set(us, kr bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.st = marketSnapshot{
-		provider.RegionUS: {Open: us},
-		provider.RegionKR: {Open: kr},
+		stock.RegionUS: {Open: us},
+		stock.RegionKR: {Open: kr},
 	}
 }
 
-func (m *switchableMarket) at(time.Time) map[provider.Region]market.Status {
+func (m *switchableMarket) at(time.Time) map[stock.Region]market.Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.st
@@ -311,11 +312,11 @@ func TestStreamSurvivesServerWriteTimeout(t *testing.T) {
 }
 
 func TestRegionsOfIndices(t *testing.T) {
-	got := regionsOf([]provider.Symbol{provider.MustParseSymbol("^KS11"), provider.MustParseSymbol("^VIX")})
-	if !got[provider.RegionKR] || !got[provider.RegionUS] || len(got) != 2 {
+	got := regionsOf([]stock.Symbol{stock.MustParseSymbol("^KS11"), stock.MustParseSymbol("^VIX")})
+	if !got[stock.RegionKR] || !got[stock.RegionUS] || len(got) != 2 {
 		t.Errorf("regionsOf = %v", got)
 	}
-	if got := regionsOf([]provider.Symbol{provider.MustParseSymbol("^KQ11")}); got[provider.RegionUS] {
+	if got := regionsOf([]stock.Symbol{stock.MustParseSymbol("^KQ11")}); got[stock.RegionUS] {
 		t.Errorf("^KQ11 counted as US: %v", got)
 	}
 }
