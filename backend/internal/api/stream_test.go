@@ -215,24 +215,35 @@ func TestStreamFinalQuotesOnClose(t *testing.T) {
 	t.Fatalf("no quotes after close transition: %+v", evs)
 }
 
-// Yahoo's Korean quotes lag about 20 minutes, so the closing price only shows
-// up well after the close. Uses the real KRX hours (close 15:30 KST).
+// delayedKR is a source whose Korean quotes lag 20 minutes, like Yahoo's.
+type delayedKR struct{ provider.Provider }
+
+func (d delayedKR) Capabilities() provider.Capabilities {
+	c := d.Provider.Capabilities()
+	c.QuoteDelay = map[stock.Region]time.Duration{stock.RegionKR: 20 * time.Minute}
+	return c
+}
+
+// With delayed quotes the closing price only shows up well after the close.
+// Uses the real KRX hours (close 15:30 KST).
 func TestStreamKeepsPushingUntilDelayedCloseArrives(t *testing.T) {
 	kst := time.FixedZone("KST", 9*60*60)
 	at := func(h, m int) time.Time { return time.Date(2026, 12, 11, h, m, 0, 0, kst) } // a Friday
 
 	for _, tc := range []struct {
 		name, symbols string
+		source        provider.Provider
 		now           time.Time
 		push          bool
 	}{
-		{"before the close", "005930.KS", at(15, 29), true},
-		{"tab opened after the close", "005930.KS", at(15, 52), true},
-		{"delay has passed", "005930.KS", at(15, 56), false},
-		{"other region", "AAPL", at(15, 52), false},
+		{"before the close", "005930.KS", delayedKR{mockProvider()}, at(15, 29), true},
+		{"tab opened after the close", "005930.KS", delayedKR{mockProvider()}, at(15, 52), true},
+		{"delay has passed", "005930.KS", delayedKR{mockProvider()}, at(15, 56), false},
+		{"other region", "AAPL", delayedKR{mockProvider()}, at(15, 52), false},
+		{"source without delay", "005930.KS", mockProvider(), at(15, 52), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := NewHandlers(mockProvider(), func() time.Time { return tc.now })
+			h := NewHandlers(tc.source, func() time.Time { return tc.now })
 			events, _, _ := startStreamOn(t, h, "symbols="+tc.symbols)
 			n := count(collect(events, 200*time.Millisecond), "quotes")
 			if tc.push && n < 3 || !tc.push && n != 1 {

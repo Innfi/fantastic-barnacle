@@ -49,15 +49,6 @@ func lookupIndex(code string) (Index, bool) {
 	return Index{}, false
 }
 
-// Region returns the trading-hours region of the market. For MarketIX the
-// region depends on the index; use Symbol.Region.
-func (m Market) Region() Region {
-	if m == MarketKS || m == MarketKQ {
-		return RegionKR
-	}
-	return RegionUS
-}
-
 // Symbol is the canonical, source-independent identifier used everywhere in
 // the app (API, cache keys, frontend). Canonical string forms:
 //
@@ -127,12 +118,15 @@ func (s Symbol) IsIndex() bool { return s.Market == MarketIX }
 
 // Region returns the trading-hours region of the symbol.
 func (s Symbol) Region() Region {
-	if s.Market == MarketIX {
+	switch s.Market {
+	case MarketKS, MarketKQ:
+		return RegionKR
+	case MarketIX:
 		if ix, ok := lookupIndex(s.Code); ok {
 			return ix.Region
 		}
 	}
-	return s.Market.Region()
+	return RegionUS
 }
 
 // String returns the canonical form.

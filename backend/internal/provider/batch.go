@@ -15,38 +15,30 @@ type Result[T any] struct {
 	Err    error
 }
 
-// FetchQuotes fetches quotes for all symbols with at most limit calls in
-// flight. Results keep the input order; per-symbol errors don't stop others.
-func FetchQuotes(ctx context.Context, p Provider, syms []stock.Symbol, limit int) []Result[stock.Quote] {
-	return fetchAll(ctx, syms, limit, p.Quote)
+// FetchQuotes fetches quotes for all symbols at once. Results keep the input
+// order; per-symbol errors don't stop others. Upstream load is limited where
+// upstream calls happen (intercept.Limit), so cached symbols never wait.
+func FetchQuotes(ctx context.Context, p Provider, syms []stock.Symbol) []Result[stock.Quote] {
+	return fetchAll(syms, func(sym stock.Symbol) (stock.Quote, error) {
+		return p.Quote(ctx, sym)
+	})
 }
 
 // FetchHistories is FetchQuotes for candle history.
-func FetchHistories(ctx context.Context, p Provider, syms []stock.Symbol, rng stock.Range, iv stock.Interval, limit int) []Result[stock.Series] {
-	return fetchAll(ctx, syms, limit, func(ctx context.Context, sym stock.Symbol) (stock.Series, error) {
+func FetchHistories(ctx context.Context, p Provider, syms []stock.Symbol, rng stock.Range, iv stock.Interval) []Result[stock.Series] {
+	return fetchAll(syms, func(sym stock.Symbol) (stock.Series, error) {
 		return p.History(ctx, sym, rng, iv)
 	})
 }
 
-// fetchAll runs fetch per symbol with at most limit in flight, keeping order.
-//
-// Symbols still queued when ctx ends are fetched without waiting for a slot:
-// a source fails at once on a finished context, and the cache decorator can
-// still answer from memory.
-func fetchAll[T any](ctx context.Context, syms []stock.Symbol, limit int, fetch func(context.Context, stock.Symbol) (T, error)) []Result[T] {
+func fetchAll[T any](syms []stock.Symbol, fetch func(stock.Symbol) (T, error)) []Result[T] {
 	out := make([]Result[T], len(syms))
-	sem := make(chan struct{}, max(limit, 1))
 	var wg sync.WaitGroup
 	for i, sym := range syms {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-			}
-			v, err := fetch(ctx, sym)
+			v, err := fetch(sym)
 			out[i] = Result[T]{Symbol: sym, Value: v, Err: err}
 		}()
 	}

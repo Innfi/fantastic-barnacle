@@ -12,7 +12,7 @@ Not realtime; used ~3h/day max. Polling + caching is sufficient.
 | Frontend | React + Vite + TypeScript + Tailwind | Reuse previous stack |
 | Charts | `lightweight-charts` (candlestick + volume) | Purpose-built for financial charts |
 | Transport | HTTP (JSON) + **SSE** for quote push | Runs locally; network cost ~1ms vs Yahoo ~100–500ms, so protocol isn't the bottleneck. SSE removes client polling with stdlib only |
-| Update model | Backend pushes quotes over SSE every 60s while a market is open and for 25 min after it closes; backend TTL cache | No realtime requirement |
+| Update model | Backend pushes quotes over SSE every 60s while a market is open and until delayed closing prices have arrived; backend TTL cache | No realtime requirement |
 | Packaging | Frontend build embedded in Go binary (`embed.FS`) | One binary, one port, same origin → no CORS |
 
 ## Data source: Yahoo endpoints
@@ -69,7 +69,7 @@ backend/
     timeframe.go              # Range / Interval whitelist + defaults
   internal/provider/
     provider.go               # Provider interface, capabilities, source errors
-    batch.go                  # FetchQuotes / FetchHistories: bounded-concurrency batches
+    batch.go                  # FetchQuotes / FetchHistories: one result per symbol
     factory.go                # Config + Factory types
     registry/
       registry.go             # name → Factory map; New(cfg). Separate pkg: avoids import cycle
@@ -85,7 +85,7 @@ backend/
     cached/
       cached.go               # decorator: TTL cache + singleflight + stale-on-error
     intercept/
-      intercept.go            # decorator: runs interceptors (failure logging) around every upstream call
+      intercept.go            # decorator: runs interceptors (call limit, failure logging) around every upstream call
     fallback/                 # DEFERRED, not implemented: decorator trying providers in order
     providertest/
       contract.go             # shared contract tests every provider must pass
@@ -149,7 +149,7 @@ handlers ──► Provider (interface)
                  ▲
           cached.Provider        TTL cache + singleflight + stale-on-error
                  ▲
-          intercept.New          failure logging, real upstream calls only
+          intercept.New          call limit + failure logging, real upstream calls only
                  ▲
           fallback.Provider      DEFERRED: [primary, secondary, ...]
                  ▲
@@ -183,12 +183,13 @@ handlers ──► Provider (interface)
        Markets   []Market   // e.g. Yahoo: US, KS, KQ; Finnhub free: US
        Intervals []string   // supported candle intervals
        Search    bool
+       QuoteDelay map[Region]time.Duration // e.g. Yahoo: KR 20 min
    }
    // added to the Provider interface:
    Name() string
    Capabilities() Capabilities
    ```
-5. **Cross-cutting concerns live in decorators, not sources.** Caching, singleflight, stale-on-error, failure logging and fallback wrap *any* `Provider`, so a new source gets them for free.
+5. **Cross-cutting concerns live in decorators, not sources.** Caching, singleflight, stale-on-error, call limits, failure logging and fallback wrap *any* `Provider`, so a new source gets them for free.
 
 **Factory / registry**
 
@@ -221,7 +222,7 @@ if cfg.FallbackProvider != "" {
 }
 source, err := registry.New(provider.Config{Name: cfg.Provider, Timeout: cfg.HTTPTimeout}, hc)
 // ...
-source = intercept.New(source, intercept.LogFailures(nil)) // below the cache: real upstream calls only
+source = intercept.New(source, intercept.Limit(maxUpstreamCalls), intercept.LogFailures(nil)) // below the cache: real upstream calls only
 p := cached.New(source, cached.DefaultTTLs().ForStreamInterval(cfg.StreamInterval), nil) // outermost: cache wraps everything
 handlers := api.NewHandlers(p, nil)
 ```
@@ -253,7 +254,7 @@ handlers := api.NewHandlers(p, nil)
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/stream?symbols=AAPL,005930.KS` | **SSE**. Main quote channel; see below |
-| GET | `/api/quotes?symbols=AAPL,005930.KS` | One-shot snapshot (debugging, curl, fallback). Max ~25 symbols; fetched concurrently (limit 5) |
+| GET | `/api/quotes?symbols=AAPL,005930.KS` | One-shot snapshot (debugging, curl, fallback). Max ~25 symbols; fetched concurrently (at most 5 upstream calls at once, shared by all requests) |
 | GET | `/api/history/{symbol}?range=1mo&interval=1d` | Whitelist `range`/`interval` values |
 | GET | `/api/insights?symbols=AAPL,005930.KS` | Comparison metrics from 1Y daily bars; same symbol limit as quotes. See [Insights](#insights-apiinsights) |
 | GET | `/api/search?q=samsung` | Filter to US + KRX equities/ETFs |
@@ -274,7 +275,7 @@ One connection per open tab. Single user, so a per-connection loop is enough (no
 4. Send `market` + `quotes` snapshot **immediately**.
 5. Loop on `select`:
    - `ctx.Done()` (client disconnected) → return.
-   - quote ticker (`STREAM_INTERVAL`, 60s): if **any** requested symbol's market is open, or was open 25 min ago (`StreamConfig.Settle`; Korean quotes lag ~20 min, so the closing price arrives late) → fetch via provider, send `quotes`. Otherwise skip.
+   - quote ticker (`STREAM_INTERVAL`, 60s): if **any** requested symbol's market is open, or was open within the source's `QuoteDelay` for that region plus 5 min (Yahoo: 25 min for KR, 5 min for US; delayed quotes show the closing price late) → fetch via provider, send `quotes`. Otherwise skip.
    - market ticker (1 min): recompute open/closed; on change send `market` (+ an immediate `quotes` on close).
    - heartbeat ticker (30s): send `: ping` comment to detect dead connections.
 6. `Flush()` after every event.

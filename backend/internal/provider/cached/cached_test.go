@@ -258,21 +258,20 @@ func TestStaleOnDeadline(t *testing.T) {
 	clk.advance(time.Hour)
 	s.gate = make(chan struct{}) // upstream hangs
 	defer close(s.gate)
-	before := s.quotes.Load()
-
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	// Limit 1: one symbol waits on upstream, the others are still queued.
-	for _, r := range provider.FetchQuotes(ctx, c, syms, 1) {
+	for _, r := range provider.FetchQuotes(ctx, c, syms) {
 		if r.Err != nil {
 			t.Errorf("%s: err = %v, want the stale copy", r.Symbol, r.Err)
 		}
 	}
-	if n := s.quotes.Load() - before; n > 1 {
-		t.Errorf("%d upstream calls, want 1: an expired context must not start fetches", n)
-	}
+	// The context has expired by now: answer from memory, start nothing.
+	before := s.quotes.Load()
 	if _, err := c.Quote(ctx, zzzz); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("nothing cached: err = %v", err)
+	}
+	if n := s.quotes.Load() - before; n != 0 {
+		t.Errorf("an expired context started %d upstream calls", n)
 	}
 }
 

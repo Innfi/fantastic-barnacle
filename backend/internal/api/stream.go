@@ -15,7 +15,7 @@ import (
 // StreamConfig controls /api/stream timing.
 type StreamConfig struct {
 	QuoteInterval time.Duration // quote push while a subscribed market is open or settling
-	Settle        time.Duration // how long pushes continue after a close, for delayed sources
+	CloseMargin   time.Duration // extra time after a close, on top of the source's quote delay
 	MarketCheck   time.Duration // how often open/closed state is re-evaluated
 	Heartbeat     time.Duration // comment line to detect dead connections
 	Retry         time.Duration // browser EventSource reconnect delay
@@ -25,7 +25,7 @@ type StreamConfig struct {
 func DefaultStreamConfig() StreamConfig {
 	return StreamConfig{
 		QuoteInterval: 60 * time.Second,
-		Settle:        25 * time.Minute, // Yahoo's KRX quotes lag about 20 minutes
+		CloseMargin:   5 * time.Minute,
 		MarketCheck:   time.Minute,
 		Heartbeat:     30 * time.Second,
 		Retry:         5 * time.Second,
@@ -126,8 +126,14 @@ func (h *Handlers) pushQuotes(ctx context.Context, sw *sseWriter, syms []stock.S
 // quotesMoving reports whether prices in regions can still change: a market is
 // open, or closed so recently that a delayed source has yet to show the close.
 func (h *Handlers) quotesMoving(regions map[stock.Region]bool) bool {
-	now := h.now()
-	return anyOpen(h.marketAt(now), regions) || anyOpen(h.marketAt(now.Add(-h.Stream.Settle)), regions)
+	now, delay := h.now(), h.p.Capabilities().QuoteDelay
+	open := h.marketAt(now)
+	for r := range regions {
+		if open[r].Open || h.marketAt(now.Add(-delay[r] - h.Stream.CloseMargin))[r].Open {
+			return true
+		}
+	}
+	return false
 }
 
 func regionsOf(syms []stock.Symbol) map[stock.Region]bool {
@@ -136,15 +142,6 @@ func regionsOf(syms []stock.Symbol) map[stock.Region]bool {
 		out[s.Region()] = true
 	}
 	return out
-}
-
-func anyOpen(st marketSnapshot, regions map[stock.Region]bool) bool {
-	for r := range regions {
-		if st[r].Open {
-			return true
-		}
-	}
-	return false
 }
 
 func openChanged(a, b marketSnapshot) bool {

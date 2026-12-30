@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,7 +50,7 @@ func (s sourceWithSeries) QuoteAndSeries(ctx context.Context, sym stock.Symbol) 
 }
 
 func TestContractThroughInterceptor(t *testing.T) {
-	providertest.Run(t, New(newSource(), LogFailures(nil)), providertest.Fixture{
+	providertest.Run(t, New(newSource(), Limit(2), LogFailures(nil)), providertest.Fixture{
 		Known:       []stock.Symbol{aapl, stock.MustParseSymbol("005930.KS")},
 		Unknown:     stock.MustParseSymbol("ZZZZ"),
 		SearchQuery: "apple", SearchExpect: aapl,
@@ -123,5 +125,57 @@ func TestExpectedErrorsAreNotLogged(t *testing.T) {
 	}
 	if buf.Len() != 0 {
 		t.Errorf("log = %s", &buf)
+	}
+}
+
+// slowSource records how many quotes run at once.
+type slowSource struct {
+	*source
+	inFlight, peak atomic.Int32
+}
+
+func (s *slowSource) Quote(ctx context.Context, sym stock.Symbol) (stock.Quote, error) {
+	n := s.inFlight.Add(1)
+	defer s.inFlight.Add(-1)
+	for p := s.peak.Load(); n > p && !s.peak.CompareAndSwap(p, n); p = s.peak.Load() {
+	}
+	time.Sleep(10 * time.Millisecond)
+	return s.source.Quote(ctx, sym)
+}
+
+func TestLimitIsSharedByAllCallers(t *testing.T) {
+	src := &slowSource{source: newSource()}
+	p := New(src, Limit(3))
+	var wg sync.WaitGroup
+	for range 4 { // four independent requests of three symbols
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for _, r := range provider.FetchQuotes(context.Background(), p, []stock.Symbol{aapl, aapl, aapl}) {
+				if r.Err != nil {
+					t.Error(r.Err)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if n := src.peak.Load(); n != 3 {
+		t.Errorf("peak concurrency = %d, want 3", n)
+	}
+}
+
+func TestLimitStopsWaitingWhenContextEnds(t *testing.T) {
+	limit := Limit(1)
+	release, started := make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = limit(context.Background(), Call{}, func() error { close(started); <-release; return nil })
+	}()
+	<-started
+	defer close(release)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := limit(ctx, Call{}, func() error { t.Error("ran without a slot"); return nil })
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v", err)
 	}
 }

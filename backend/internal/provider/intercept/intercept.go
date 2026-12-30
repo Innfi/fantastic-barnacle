@@ -1,4 +1,4 @@
-// Package intercept applies cross-cutting behaviour (logging, ...) to every
+// Package intercept applies cross-cutting behaviour (logging, limits) to every
 // call of a provider.Provider. Wrap the source with it below the cache, so it
 // sees upstream calls only, not cache hits.
 package intercept
@@ -83,6 +83,21 @@ func (w wrappedBoth) QuoteAndSeries(ctx context.Context, sym stock.Symbol) (q st
 		return err
 	})
 	return q, s, err
+}
+
+// Limit allows at most n calls in flight across all users of the source; more
+// wait their turn, or give up when ctx ends.
+func Limit(n int) Interceptor {
+	slots := make(chan struct{}, n)
+	return func(ctx context.Context, _ Call, next func() error) error {
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+			return next()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // LogFailures logs each failed call with its duration. This is the only place

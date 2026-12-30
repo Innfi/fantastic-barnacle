@@ -68,6 +68,9 @@ func (s *Source) Capabilities() provider.Capabilities {
 		Markets:   []stock.Market{stock.MarketUS, stock.MarketKS, stock.MarketKQ, stock.MarketIX},
 		Intervals: stock.AllIntervals,
 		Search:    true,
+		QuoteDelay: map[stock.Region]time.Duration{
+			stock.RegionKR: 20 * time.Minute,
+		},
 	}
 }
 

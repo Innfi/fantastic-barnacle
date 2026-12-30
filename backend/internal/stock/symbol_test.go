@@ -55,10 +55,7 @@ func TestSymbolRoundTrip(t *testing.T) {
 }
 
 func TestRegion(t *testing.T) {
-	if MarketUS.Region() != RegionUS || MarketKS.Region() != RegionKR || MarketKQ.Region() != RegionKR {
-		t.Fatal("wrong region mapping")
-	}
-	for s, want := range map[string]Region{"AAPL": RegionUS, "005930.KS": RegionKR, "^GSPC": RegionUS, "^VIX": RegionUS, "^KS11": RegionKR, "^KQ11": RegionKR} {
+	for s, want := range map[string]Region{"AAPL": RegionUS, "005930.KS": RegionKR, "247540.KQ": RegionKR, "^GSPC": RegionUS, "^VIX": RegionUS, "^KS11": RegionKR, "^KQ11": RegionKR} {
 		if got := MustParseSymbol(s).Region(); got != want {
 			t.Errorf("%s.Region() = %s, want %s", s, got, want)
 		}

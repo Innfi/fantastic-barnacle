@@ -21,6 +21,9 @@ import (
 	"github.com/Innfi/fantastic-barnacle/backend/web"
 )
 
+// maxUpstreamCalls caps calls to the data source in flight, over all clients.
+const maxUpstreamCalls = 5
+
 func main() {
 	if err := run(); err != nil {
 		slog.Error("server exited", "err", err)
@@ -42,7 +45,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	source = intercept.New(source, intercept.LogFailures(nil)) // below the cache: real upstream calls only
+	// Below the cache, so only real upstream calls are limited and logged.
+	source = intercept.New(source, intercept.Limit(maxUpstreamCalls), intercept.LogFailures(nil))
 	p := cached.New(source, cached.DefaultTTLs().ForStreamInterval(cfg.StreamInterval), nil)
 	handlers := api.NewHandlers(p, nil)
 	handlers.Stream.QuoteInterval = cfg.StreamInterval

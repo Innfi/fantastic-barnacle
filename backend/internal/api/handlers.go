@@ -17,8 +17,6 @@ import (
 const (
 	// MaxSymbols caps one quotes request / stream subscription.
 	MaxSymbols = 25
-	// fetchConcurrency caps upstream calls in flight per request.
-	fetchConcurrency = 5
 	// requestTimeout leaves time to answer, possibly with partial or stale
 	// results, before the server's 30s write timeout cuts the connection.
 	requestTimeout = 25 * time.Second
@@ -83,7 +81,7 @@ func (h *Handlers) quotes(w http.ResponseWriter, r *http.Request) {
 // fetchQuotes fetches a batch. Per-symbol failures go into Errors; firstErr
 // is the first failure (used to pick a status when everything failed).
 func (h *Handlers) fetchQuotes(ctx context.Context, syms []stock.Symbol) (resp QuotesResponse, firstErr error) {
-	quotes, errs, firstErr := splitResults(provider.FetchQuotes(ctx, h.p, syms, fetchConcurrency))
+	quotes, errs, firstErr := splitResults(provider.FetchQuotes(ctx, h.p, syms))
 	return QuotesResponse{AsOf: h.now().Unix(), Quotes: quotes, Errors: errs}, firstErr
 }
 

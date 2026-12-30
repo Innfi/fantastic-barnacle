@@ -133,7 +133,7 @@ func (p *Provider) Search(ctx context.Context, query string) ([]stock.SearchResu
 }
 
 // lookup returns the fresh cached value for key, else fetches and caches it.
-// If the fetch fails with a retryable error or ctx's deadline passes, an
+// If the fetch fails in a way that stale data beats (see staleBeats), an
 // expired entry is returned with stale set. A ctx that has already ended never
 // starts a fetch.
 //
@@ -154,12 +154,19 @@ func lookup[K comparable, V any](
 	if err == nil {
 		return v, false, nil
 	}
-	if provider.Retryable(err) || errors.Is(err, context.DeadlineExceeded) {
+	if staleBeats(err) {
 		if old, _, ok := c.Get(key); ok {
 			return old, true, nil
 		}
 	}
 	return v, false, err
+}
+
+// staleBeats reports whether old data is a better answer than err: the source
+// is temporarily failing or too slow, as opposed to the request being wrong.
+func staleBeats(err error) bool {
+	return errors.Is(err, provider.ErrRateLimited) || errors.Is(err, provider.ErrUpstream) ||
+		errors.Is(err, context.DeadlineExceeded)
 }
 
 // fetchShared is lookup's cache miss path.

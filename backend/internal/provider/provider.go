@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
@@ -45,6 +46,9 @@ type Capabilities struct {
 	Markets   []stock.Market
 	Intervals []stock.Interval
 	Search    bool
+	// QuoteDelay is how far quotes trail the market; regions without a known
+	// delay are absent.
+	QuoteDelay map[stock.Region]time.Duration
 }
 
 // SupportsMarket reports whether the source serves the market.
@@ -64,8 +68,3 @@ var (
 	ErrRateLimited = errors.New("rate limited")            // 503; fallback may try next source
 	ErrUpstream    = errors.New("upstream failure")        // 502; fallback may try next source
 )
-
-// Retryable reports whether a fallback source should be tried after err.
-func Retryable(err error) bool {
-	return errors.Is(err, ErrUnsupported) || errors.Is(err, ErrRateLimited) || errors.Is(err, ErrUpstream)
-}

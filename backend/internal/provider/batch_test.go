@@ -4,38 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Innfi/fantastic-barnacle/backend/internal/stock"
 )
 
-// fakeProvider counts concurrent Quote calls; symbols with code "BAD" fail.
-type fakeProvider struct {
-	inFlight, peak atomic.Int32
-}
+// fakeProvider quotes everything except symbols with code "BAD".
+type fakeProvider struct{ Provider }
 
-func (f *fakeProvider) Name() string               { return "fake" }
-func (f *fakeProvider) Capabilities() Capabilities { return Capabilities{} }
-func (f *fakeProvider) History(context.Context, stock.Symbol, stock.Range, stock.Interval) (stock.Series, error) {
-	return stock.Series{}, nil
-}
-func (f *fakeProvider) Search(context.Context, string) ([]stock.SearchResult, error) { return nil, nil }
-
-func (f *fakeProvider) Quote(ctx context.Context, sym stock.Symbol) (stock.Quote, error) {
-	if err := ctx.Err(); err != nil {
-		return stock.Quote{}, err
-	}
-	n := f.inFlight.Add(1)
-	defer f.inFlight.Add(-1)
-	for {
-		p := f.peak.Load()
-		if n <= p || f.peak.CompareAndSwap(p, n) {
-			break
-		}
-	}
-	time.Sleep(10 * time.Millisecond)
+func (fakeProvider) Quote(_ context.Context, sym stock.Symbol) (stock.Quote, error) {
 	if sym.Code == "BAD" {
 		return stock.Quote{}, fmt.Errorf("%w: %s", ErrNotFound, sym)
 	}
@@ -44,11 +21,10 @@ func (f *fakeProvider) Quote(ctx context.Context, sym stock.Symbol) (stock.Quote
 
 func TestFetchQuotes(t *testing.T) {
 	var syms []stock.Symbol
-	for _, c := range []string{"A", "B", "BAD", "C", "D", "E", "F", "G"} {
-		syms = append(syms, stock.Symbol{Code: c, Market: stock.MarketUS})
+	for _, c := range []string{"A", "B", "BAD", "C", "D"} {
+		syms = append(syms, stock.MustParseSymbol(c))
 	}
-	f := &fakeProvider{}
-	res := FetchQuotes(context.Background(), f, syms, 3)
+	res := FetchQuotes(context.Background(), fakeProvider{}, syms)
 
 	if len(res) != len(syms) {
 		t.Fatalf("got %d results", len(res))
@@ -64,24 +40,5 @@ func TestFetchQuotes(t *testing.T) {
 		} else if r.Err != nil || r.Value.Symbol != syms[i] {
 			t.Errorf("%s: %+v", syms[i], r)
 		}
-	}
-	if p := f.peak.Load(); p > 3 || p < 2 {
-		t.Errorf("peak concurrency = %d, want 2..3", p)
-	}
-}
-
-func TestFetchQuotesCanceled(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	syms := []stock.Symbol{stock.MustParseSymbol("A"), stock.MustParseSymbol("B"), stock.MustParseSymbol("C")}
-	res := FetchQuotes(ctx, &fakeProvider{}, syms, 1)
-	canceled := 0
-	for _, r := range res {
-		if errors.Is(r.Err, context.Canceled) {
-			canceled++
-		}
-	}
-	if canceled != len(syms) {
-		t.Errorf("canceled results = %d of %d", canceled, len(syms))
 	}
 }
