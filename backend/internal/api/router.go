@@ -15,6 +15,7 @@ func NewRouter(h *Handlers, static http.Handler) *http.ServeMux {
 	mux.HandleFunc("GET /api/quotes", h.json(h.quotes))
 	mux.HandleFunc("GET /api/history/{symbol}", h.json(h.history))
 	mux.HandleFunc("GET /api/insights", h.json(h.insights))
+	mux.HandleFunc("GET /api/fx", h.json(h.fx))
 	mux.HandleFunc("GET /api/search", h.json(h.search))
 	mux.HandleFunc("GET /api/stream", h.stream)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

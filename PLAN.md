@@ -260,6 +260,7 @@ handlers := api.NewHandlers(p, nil)
 | GET | `/api/quotes?symbols=AAPL,005930.KS` | One-shot snapshot (debugging, curl, fallback). Max ~25 symbols; fetched concurrently (at most 5 upstream calls at once, shared by all requests) |
 | GET | `/api/history/{symbol}?range=1mo&interval=1d` | Whitelist `range`/`interval` values |
 | GET | `/api/insights?symbols=AAPL,005930.KS` | Comparison metrics from 1Y daily bars; same symbol limit as quotes. See [Insights](#insights-apiinsights) |
+| GET | `/api/fx` | USD/KRW rate (`{base, quote, rate, time, stale}`), cached like a quote |
 | GET | `/api/search?q=samsung` | Filter to US + KRX equities/ETFs |
 | GET | `/healthz` | Liveness |
 | GET | `/*` | Embedded frontend (SPA fallback to `index.html`) |
@@ -349,6 +350,7 @@ frontend/src/
   lib/
     quoteStream.ts            # stream reducer + EventSource wiring (React-free, tested with a fake EventSource)
     watchlist.ts              # localStorage load/save, add/remove, sanitize
+    portfolio.ts              # holdings + goal: load/save, currency conversion, valuation
     presets.ts                # built-in + saved watchlist snapshots
     storage.ts                # localStorage, or undefined when blocked
     symbol.ts                 # client mirror of backend ParseSymbol
@@ -360,11 +362,14 @@ frontend/src/
     time.ts                   # exchange-local time (ET / KST), countdowns
   hooks/useQuoteStream.ts     # React wrapper: debounce, tab visibility
   hooks/useWatchlist.ts       # persisted list, cross-tab sync
+  hooks/usePortfolio.ts       # persisted holdings, goal, display currency; cross-tab sync
+  hooks/useExchangeRate.ts    # polls /api/fx every 5 min while needed and visible
   hooks/usePresets.ts         # saved presets, cross-tab sync
-  hooks/useStoredState.ts     # localStorage state + cross-tab sync, used by the two above
+  hooks/useStoredState.ts     # localStorage state + cross-tab sync, used by the three above
   hooks/useHistory.ts
   hooks/useLiveCandles.ts     # history + live quote → PriceChart props
   components/
+    AssetsView.tsx            # total, goal and holdings table (HoldingForm, GoalBar, Field)
     DetailView.tsx            # watchlist beside the selected symbol's stats and chart
     GridView.tsx              # one ChartTile per watchlist symbol
     WatchlistControls.tsx     # TickerSearch + PresetMenu
@@ -375,7 +380,7 @@ frontend/src/
     PresetMenu.tsx            # apply / save / delete presets
     PriceChart.tsx            # lightweight-charts candlestick + volume histogram
     RangeToggle.tsx           # 1D | 5D | 1M | 6M | 1Y | 5Y
-    ViewToggle.tsx            # Detail | Grid
+    ViewToggle.tsx            # My assets | Detail | Grid | Compare
     ChartTile.tsx             # grid tile: quote header + compact PriceChart
     StatTiles.tsx             # open, high, low, prev close, volume, 52w range
     MarketStatus.tsx          # US / KRX open-closed badges
@@ -409,6 +414,7 @@ frontend/src/
 ### UX details
 
 - **Layout**: watchlist (left) · chart + stat tiles (right); stacks on mobile. Grid view (`stockdash.view`): one compact chart tile per watchlist symbol, 2 columns from `lg`, shared range; tiles fetch once scrolled into view and follow the stream only while on screen.
+- **My assets** (`stockdash.portfolio`, default view): one average cost per symbol, no trade log. The stream subscribes to the holdings in this view and to the watchlist in the others, so each list keeps the full symbol cap. The total shows a skeleton until every quote and the rate have arrived or failed, then names any holding it leaves out. Cost and day change are converted at the current rate (the rate at purchase is unknown), so currency gains are excluded. The goal keeps the currency it was set in. `buyDate` is stored for a later value-over-time chart.
 - **Watchlist persistence**: `localStorage`; seed with `^GSPC`, `^VIX`, `^KS11`, `^KQ11`, `AAPL`, `MSFT`, `005930.KS`, `000660.KS`. Lists saved before indices existed get the missing ones prepended once (`stockdash.indicesAdded` flag).
 - **Presets** (`stockdash.presets`): named snapshots; applying one replaces the watchlist, with a confirmation if the current list matches no preset. Built-ins are read-only and their names reserved.
 - **Currency formatting**: `Intl.NumberFormat` — USD with 2 decimals, KRW with 0 decimals.
@@ -449,6 +455,7 @@ Goal: answer "which stocks deserve research time, and why?" with a ranked shortl
 Assumptions (revisit if they change): long-term, fundamentals-led style; US first for fundamentals, then KR; personal use only (public use would raise data licensing and investment-advice regulation questions).
 
 11. **Compare watchlist** (done) — `internal/analysis` (pure, no I/O) turns 1Y daily bars into returns, volatility, drawdown and trend metrics; `/api/insights`; sortable Compare view. See [Insights](#insights-apiinsights).
+11a. **My assets** (done) — holdings, total, goal bar and USD/KRW conversion. The pair is `stock.USDKRW` (Yahoo `KRW=X`, type `CURRENCY`): it goes through the normal provider and cache layers, but `ParseSymbol` rejects it so it can't be watched or held. Next candidates: value over time against an index, allocation, export/import.
 12. **Fundamentals** — separate `FundamentalsProvider` interface; `Provider` stays price-only. US: SEC EDGAR (official, no key). KR: OpenDART (official, free key). Start with P/E, P/B, ROE, revenue growth, operating margin, debt/equity. Store the filing date with every value (milestone 15 needs it). Hardest step, because accounting tags vary by company: prototype 5 US + 5 KR companies before committing.
 13. **Screener** — SQLite plus a nightly job after each market closes, over a fixed universe (~100 US + ~100 KR large caps). Never scan live through Yahoo (rate limits). Filters first (e.g. ROE > 15%, debt/equity < 1, above the 200-day average), saved like presets. Save daily metric snapshots from day one; they can't be recreated honestly later.
 14. **Score + explanation** — percentile rank within the same market, ideally the same sector, grouped into value, quality, growth, momentum and risk. Always show the breakdown; missing data shows as missing, never as zero. Candidate notes: thesis, risks, status (researching / rejected / bought).
@@ -486,7 +493,7 @@ Tested SEC `companyfacts` with AAPL, MSFT, JPM, XOM, NVDA, plus GOOGL and BRK fo
 
 - Tick-level realtime data / WebSocket (SSE at 60s is enough)
 - Desktop packaging (Wails) — possible later; provider/cache layers are unaffected
-- Portfolio & P&L tracking
+- Trade log, realized P&L, currency gains, dividends, taxes, broker sync
 - News feeds
 - Auth / multi-user
 - Deployment

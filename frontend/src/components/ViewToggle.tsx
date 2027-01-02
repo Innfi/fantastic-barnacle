@@ -1,8 +1,9 @@
 import { SegmentedToggle } from './SegmentedToggle'
 
-export type View = 'detail' | 'grid' | 'compare'
+export type View = 'assets' | 'detail' | 'grid' | 'compare'
 
 const OPTIONS: readonly { value: View; label: string }[] = [
+  { value: 'assets', label: 'My assets' },
   { value: 'detail', label: 'Detail' },
   { value: 'grid', label: 'Grid' },
   { value: 'compare', label: 'Compare' },

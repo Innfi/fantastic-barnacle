@@ -65,7 +65,7 @@ func (s *Source) Name() string { return name }
 
 func (s *Source) Capabilities() provider.Capabilities {
 	return provider.Capabilities{
-		Markets:   []stock.Market{stock.MarketUS, stock.MarketKS, stock.MarketKQ, stock.MarketIX},
+		Markets:   []stock.Market{stock.MarketUS, stock.MarketKS, stock.MarketKQ, stock.MarketIX, stock.MarketFX},
 		Intervals: stock.AllIntervals,
 		Search:    true,
 		QuoteDelay: map[stock.Region]time.Duration{

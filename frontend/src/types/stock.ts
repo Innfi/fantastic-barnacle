@@ -51,6 +51,15 @@ export interface SearchResult {
   type: string // EQUITY | ETF
 }
 
+/** Body of GET /api/fx: one `base` costs `rate` `quote`. */
+export interface FXRate {
+  base: 'USD'
+  quote: 'KRW'
+  rate: number
+  time: number // unix seconds of the rate
+  stale: boolean
+}
+
 /** Body of GET /api/quotes and the SSE `quotes` event. */
 export interface QuotesResponse {
   asOf: number

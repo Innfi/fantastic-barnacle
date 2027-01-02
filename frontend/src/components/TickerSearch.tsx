@@ -3,7 +3,7 @@ import { search } from '../api/client'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { MAX_SYMBOLS } from '../lib/watchlist'
 import { isBareKRCode, parseSymbol } from '../lib/symbol'
-import type { SearchResult, Symbol } from '../types/stock'
+import { isIndex, type SearchResult, type Symbol } from '../types/stock'
 
 const TYPE_LABEL: Record<string, string> = { ETF: ' · ETF', INDEX: ' · Index' }
 
@@ -11,6 +11,9 @@ interface Props {
   onAdd(sym: Symbol): void
   has(sym: Symbol): boolean
   full: boolean
+  placeholder?: string
+  /** Leave out indices, which can be watched but not owned. */
+  tradableOnly?: boolean
 }
 
 type Results =
@@ -18,7 +21,13 @@ type Results =
   | { query: string; state: 'error'; message: string }
 
 /** Search box: ticker, English name, or 6-digit Korean code (resolved to .KS/.KQ). */
-export function TickerSearch({ onAdd, has, full }: Props) {
+export function TickerSearch({
+  onAdd,
+  has,
+  full,
+  placeholder = 'Add symbol: AAPL, apple, 005930',
+  tradableOnly = false,
+}: Props) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Results | null>(null)
   const [active, setActive] = useState(0)
@@ -42,7 +51,8 @@ export function TickerSearch({ onAdd, has, full }: Props) {
       }
     }
     search(debounced, ctl.signal).then(
-      (items) => {
+      (found) => {
+        const items = tradableOnly ? found.filter((r) => !isIndex(r.symbol)) : found
         setResults({ query: debounced, state: 'ok', items })
         setActive(0)
         settle(items)
@@ -55,7 +65,7 @@ export function TickerSearch({ onAdd, has, full }: Props) {
       },
     )
     return () => ctl.abort()
-  }, [debounced])
+  }, [debounced, tradableOnly])
 
   const typed = query.trim()
   // results belong to the last finished search; until the one for what's typed
@@ -63,7 +73,11 @@ export function TickerSearch({ onAdd, has, full }: Props) {
   const current = results !== null && results.query === typed
   const loading = typed !== '' && !current
   const items = typed && results?.state === 'ok' ? results.items : []
-  const direct = parseSymbol(query) // canonical symbol typed directly
+  const parse = (text: string) => {
+    const sym = parseSymbol(text)
+    return sym && tradableOnly && isIndex(sym) ? null : sym
+  }
+  const direct = parse(query) // canonical symbol typed directly
 
   const add = (sym: Symbol) => {
     if (full || has(sym)) return
@@ -75,7 +89,7 @@ export function TickerSearch({ onAdd, has, full }: Props) {
   // Enter picks the highlighted result, else a canonical symbol typed directly.
   const enterWith = (list: SearchResult[], index: number, text: string) => {
     const pick = list[index] ?? list[0]
-    const sym = pick?.symbol ?? parseSymbol(text)
+    const sym = pick?.symbol ?? parse(text)
     if (sym) add(sym)
   }
   useEffect(() => {
@@ -126,7 +140,7 @@ export function TickerSearch({ onAdd, has, full }: Props) {
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
-        placeholder={full ? `Watchlist full (${MAX_SYMBOLS})` : 'Add symbol: AAPL, apple, 005930'}
+        placeholder={full ? `List full (${MAX_SYMBOLS})` : placeholder}
         role="combobox"
         aria-expanded={showPanel}
         aria-controls={listId}

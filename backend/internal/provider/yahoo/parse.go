@@ -114,8 +114,11 @@ func at(xs []*float64, i int) *float64 {
 }
 
 // typeMatches reports whether Yahoo's quote/instrument type fits the symbol:
-// indices must be INDEX, everything else a stock or ETF.
+// indices must be INDEX, currency pairs CURRENCY, everything else a stock or ETF.
 func typeMatches(sym stock.Symbol, typ string) bool {
+	if sym.Market == stock.MarketFX {
+		return typ == "CURRENCY"
+	}
 	if sym.IsIndex() {
 		return typ == "INDEX"
 	}

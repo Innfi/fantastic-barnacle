@@ -52,6 +52,7 @@ func fakeYahoo(t *testing.T) (*httptest.Server, *atomic.Int32) {
 				"^GSPC":     "chart_GSPC_1d.json",
 				"^VIX":      "chart_VIX_1d.json",
 				"^KS11":     "chart_KS11_1d.json",
+				"KRW=X":     "chart_USDKRW_1d.json",
 				"SPXX":      "chart_GSPC_1d.json", // equity symbol answered with an index record
 			}[sym]
 			switch {
@@ -524,5 +525,17 @@ func TestCandlesAdjustedClose(t *testing.T) {
 	// The folded in-progress bar replaces the adjusted close too.
 	if last.AdjClose != last.Close {
 		t.Errorf("last bar: adjusted %v != close %v", last.AdjClose, last.Close)
+	}
+}
+
+func TestExchangeRate(t *testing.T) {
+	srv, _ := fakeYahoo(t)
+	s := newSource(t, srv.URL, time.Second)
+	q, err := s.Quote(context.Background(), stock.USDKRW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Currency != "KRW" || q.Price < 500 || q.Price > 3000 {
+		t.Errorf("USD/KRW = %v %s", q.Price, q.Currency)
 	}
 }

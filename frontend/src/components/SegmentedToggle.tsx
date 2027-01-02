@@ -15,7 +15,7 @@ export function SegmentedToggle<T extends string>({ label, options, value, onCha
           type="button"
           aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
-          className={`rounded px-2.5 py-1 font-medium tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
+          className={`rounded px-2.5 py-1 font-medium whitespace-nowrap tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
             o.value === value ? 'bg-slate-700 text-slate-100' : 'text-slate-400 hover:text-slate-200'
           }`}
         >

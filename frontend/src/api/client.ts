@@ -1,6 +1,6 @@
 // Fetch wrappers for the backend's /api/* endpoints. Same origin in both dev
 // (Vite proxy) and prod (embedded), so paths are relative.
-import type { InsightsResponse, Interval, QuotesResponse, Range, SearchResult, Series, Symbol } from '../types/stock'
+import type { FXRate, InsightsResponse, Interval, QuotesResponse, Range, SearchResult, Series, Symbol } from '../types/stock'
 
 /** Non-2xx response; message comes from the backend's {"error": "..."} body. */
 export class ApiError extends Error {
@@ -43,6 +43,11 @@ export function getQuotes(symbols: readonly Symbol[], signal?: AbortSignal): Pro
 
 export function getInsights(symbols: readonly Symbol[], signal?: AbortSignal): Promise<InsightsResponse> {
   return getJSON(`/api/insights?symbols=${symbolsParam(symbols)}`, signal)
+}
+
+/** USD/KRW exchange rate. */
+export function getFX(signal?: AbortSignal): Promise<FXRate> {
+  return getJSON('/api/fx', signal)
 }
 
 export function getHistory(

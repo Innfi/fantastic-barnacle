@@ -14,7 +14,13 @@ const (
 	MarketKS Market = "KS" // KRX KOSPI
 	MarketKQ Market = "KQ" // KRX KOSDAQ
 	MarketIX Market = "IX" // market index from SupportedIndices (^GSPC, ^KS11, ...)
+	MarketFX Market = "FX" // currency pair; only USDKRW
 )
+
+// USDKRW is the price of one US dollar in won. ParseSymbol rejects its string
+// form on purpose: clients get the rate from /api/fx and can't put it on a
+// watchlist, while sources and the cache treat it like any other symbol.
+var USDKRW = Symbol{Code: "KRW=X", Market: MarketFX}
 
 // Region groups markets that share trading hours.
 type Region string
@@ -131,7 +137,8 @@ func (s Symbol) Region() Region {
 
 // String returns the canonical form.
 func (s Symbol) String() string {
-	if s.Market == MarketUS || s.Market == MarketIX {
+	switch s.Market {
+	case MarketUS, MarketIX, MarketFX:
 		return s.Code
 	}
 	return s.Code + "." + string(s.Market)

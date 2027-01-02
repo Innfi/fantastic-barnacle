@@ -1,17 +1,18 @@
 # Stock Dashboard
 
-Personal dashboard for **US** (NYSE/NASDAQ) and **Korean** (KOSPI/KOSDAQ) stocks and ETFs, plus the S&P 500, VIX, KOSPI and KOSDAQ indices: a live watchlist, candlestick charts and key stats. It runs as one local binary, needs no API key, and stores nothing on a server.
+Personal dashboard for **US** (NYSE/NASDAQ) and **Korean** (KOSPI/KOSDAQ) stocks and ETFs, plus the S&P 500, VIX, KOSPI and KOSDAQ indices: your holdings as one total in won or dollars, a live watchlist, candlestick charts and key stats. It runs as one local binary, needs no API key, and stores nothing on a server.
 
 ![Dashboard](docs/screenshot.png)
 <sub>Screenshot uses the built-in mock data source.</sub>
 
 ## Features
 
+- **My assets** (start page): enter shares and average cost (optionally the buy date) for up to 25 US and Korean holdings to see their total value, day change and gain in KRW or USD, and progress towards a goal. Saved only in this browser, so clearing its site data deletes them. Gains are price gains converted at the current USD/KRW rate: currency effects, dividends, fees and taxes are not included.
 - **Watchlist**: add by ticker (`AAPL`), English name (`apple`) or 6-digit Korean code (`005930`, which resolves to `.KS`/`.KQ`). Saved in the browser. See [Symbols](#symbols).
 - **Presets**: switch the whole watchlist to a built-in list (Indices, US tech, Korea) or one you saved with Presets → Save current as…. A preset is a snapshot: later watchlist edits don't change it until you save again under the same name. Saved in the browser.
 - **Live quotes**: pushed over Server-Sent Events every 60s while a market you watch is open, and shortly after it closes (25 minutes for Korea, 5 for the US) to catch delayed closing prices. No polling when markets are otherwise closed or the tab is hidden.
 - **Charts**: candlesticks plus volume for 1D / 5D / 1M / 6M / 1Y / 5Y, with the axis in exchange time (ET / KST).
-- **Grid view**: every watchlist symbol as its own chart, two per row, sharing one range. Switch with Detail / Grid in the header; click a chart's title to open it in Detail. Charts load when scrolled into view.
+- **Grid view**: every watchlist symbol as its own chart, two per row, sharing one range. Switch views in the header; click a chart's title to open it in Detail. Charts load when scrolled into view.
 - **Compare view**: sortable table of the watchlist with 1M–1Y returns (dividends included), 6M/1Y return versus the S&P 500 or KOSPI, distance from the 52-week high and the 50/200-day averages, volatility and max drawdown. Click a column title to sort, hover it for the definition. For research, not investment advice.
 - **Stats**: open, previous close, day range, volume, 52-week range.
 - **Market status**: US and KRX open/closed badges with countdowns; holidays and early closes included.

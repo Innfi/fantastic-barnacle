@@ -40,6 +40,7 @@ var universe = map[stock.Symbol]entry{
 	stock.MustParseSymbol("^VIX"):      {"CBOE Volatility Index", "Cboe", "INDEX", 17.40, 0}, // no volume, like Yahoo
 	stock.MustParseSymbol("^KS11"):     {"KOSPI Composite Index", "KOSPI", "INDEX", 2480.12, 450_000},
 	stock.MustParseSymbol("^KQ11"):     {"KOSDAQ Composite Index", "KOSDAQ", "INDEX", 690.55, 900_000},
+	stock.USDKRW:                       {"USD/KRW", "CCY", "CURRENCY", 1400, 0},
 }
 
 // Source is the mock provider.
@@ -59,7 +60,7 @@ func (s *Source) Name() string { return name }
 
 func (s *Source) Capabilities() provider.Capabilities {
 	return provider.Capabilities{
-		Markets:   []stock.Market{stock.MarketUS, stock.MarketKS, stock.MarketKQ, stock.MarketIX},
+		Markets:   []stock.Market{stock.MarketUS, stock.MarketKS, stock.MarketKQ, stock.MarketIX, stock.MarketFX},
 		Intervals: stock.AllIntervals,
 		Search:    true,
 	}
@@ -125,6 +126,9 @@ func (s *Source) Search(ctx context.Context, query string) ([]stock.SearchResult
 	bare := stock.IsBareKRCode(q)
 	var out []stock.SearchResult
 	for sym, e := range universe {
+		if sym.Market == stock.MarketFX {
+			continue // not something to watch or hold
+		}
 		match := strings.Contains(sym.String(), q) || strings.Contains(strings.ToUpper(e.name), q)
 		if bare {
 			match = sym.Region() == stock.RegionKR && sym.Code == q
@@ -214,7 +218,7 @@ func candleCount(rng stock.Range, iv stock.Interval) int {
 }
 
 func currency(sym stock.Symbol) string {
-	if sym.Region() == stock.RegionKR {
+	if sym.Region() == stock.RegionKR || sym.Market == stock.MarketFX {
 		return "KRW"
 	}
 	return "USD"
